@@ -1,6 +1,7 @@
 import { settings, updateSettings } from '../settings';
-import type { Narrator } from '../speech';
+import { logSpeech, speakTest, speechLog, type Narrator } from '../speech';
 import { groupVoices, loadVoices, speechSupported, voiceLabel } from '../voices';
+import { toast } from './dom';
 import { h } from './dom';
 import { openPopover, openSheet } from './sheet';
 
@@ -30,7 +31,7 @@ export function openSpeed(anchor: HTMLElement, rate: number, onChange: (r: numbe
   openPopover(anchor, h('div', { class: 'speed-pop' }, h('div', { class: 'speed-title' }, 'Reading speed'), label, slider, chips));
 }
 
-export async function openSettings(narrator: Narrator) {
+export async function openSettings(narrator: Narrator, focusTrouble = false) {
   const body = h('div', { class: 'settings' });
 
   // ----- Voice -----
@@ -72,13 +73,12 @@ export async function openSettings(narrator: Narrator) {
     updateSettings({ voiceURI: v?.voiceURI ?? null });
     describe();
   };
-  testBtn.onclick = () => {
-    if (narrator.playing) return; // don't interrupt the book
-    const u = new SpeechSynthesisUtterance('Hello! This is how I will read your documents.');
-    if (narrator.voice) { u.voice = narrator.voice; u.lang = narrator.voice.lang; }
-    u.rate = narrator.rate;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
+  testBtn.onclick = async () => {
+    if (narrator.playing) return toast('Pause the reading first to test a voice.');
+    testBtn.disabled = true;
+    const r = await speakTest('Hello! This is how I will read your documents.', narrator.voice, 'voice', narrator.rate);
+    testBtn.disabled = false;
+    if (!r.ok) toast(`That voice did not work (${r.error}). See “Voice not working?” below.`, 6000);
   };
 
   fill(await loadVoices());
@@ -96,22 +96,79 @@ export async function openSettings(narrator: Narrator) {
     h('label', { class: 'toggle-row' }, h('span', {}, 'Follow along (scroll automatically to the sentence being read)'), follow),
   );
 
+  // ----- Troubleshooting -----
+  const results = h('div', { class: 'test-results' });
+  const runBtn = h('button', { class: 'btn primary', type: 'button' }, 'Run speech test');
+  const copyBtn = h('button', { class: 'btn', type: 'button' }, 'Copy report');
+  runBtn.onclick = async () => {
+    if (narrator.playing) narrator.pause();
+    runBtn.disabled = true;
+    results.replaceChildren(h('p', {}, 'Testing… you should hear two short phrases.'));
+    const voices = speechSynthesis.getVoices();
+    const lines: [string, string][] = [];
+    lines.push(['Voices found', String(voices.length)]);
+    const plain = await speakTest('Testing one, two, three.', null, 'plain');
+    lines.push(['Tablet default voice', plain.ok ? `✅ works${plain.boundaries ? ' (word highlighting supported)' : ''}` : `❌ failed: ${plain.error}`]);
+    if (narrator.voice) {
+      const chosen = await speakTest('And this is the voice you chose.', narrator.voice, 'voice');
+      lines.push([`Chosen voice: ${narrator.voice.name}`, chosen.ok ? `✅ works${chosen.boundaries ? ' (word highlighting supported)' : ''}` : `❌ failed: ${chosen.error}`]);
+    }
+    lines.push(['Browser', navigator.userAgent.replace(/^Mozilla\/5\.0 /, '')]);
+    results.replaceChildren(h('dl', {}, ...lines.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
+    if (!plain.ok) {
+      results.append(h('p', { class: 'warn' }, 'Your tablet’s speech engine is not answering Chrome. Please follow the steps above to switch to the Google engine, then fully close and reopen ReadAloud.'));
+    }
+    runBtn.disabled = false;
+  };
+  copyBtn.onclick = async () => {
+    const v = speechSynthesis.getVoices();
+    const report = [
+      'ReadAloud speech report',
+      navigator.userAgent,
+      `voices (${v.length}): ` + v.slice(0, 40).map((x) => `${x.name} [${x.lang}${x.localService ? '' : ', online'}]`).join('; '),
+      `chosen: ${narrator.voice?.name ?? '-'} mode=${narrator.mode}`,
+      ...speechLog,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(report);
+      toast('Report copied. You can paste it into a message.');
+    } catch {
+      results.replaceChildren(h('textarea', { class: 'report', readonly: true }, report));
+    }
+  };
+  logSpeech('settings opened');
+  const trouble = h('section', { class: 'help' },
+    h('h3', {}, 'Voice not working?'),
+    h('p', {}, 'On newer Samsung tablets, Samsung’s own voices can only be used by Samsung apps, not by Chrome. Use Google’s voice engine instead:'),
+    h('ol', {},
+      h('li', {}, 'Open the Android ', h('strong', {}, 'Settings'), ' app (the grey gear on your home screen).'),
+      h('li', {}, 'Tap ', h('strong', {}, 'General management'), ', then ', h('strong', {}, 'Text-to-speech'), ' (on some tablets: ', h('strong', {}, 'Text-to-speech output'), ').'),
+      h('li', {}, 'Tap ', h('strong', {}, 'Preferred engine'), ' and choose ', h('strong', {}, 'Speech Recognition and Synthesis from Google'), ' (sometimes just called ', h('strong', {}, 'Google'), ').'),
+      h('li', {}, 'If Google is not in the list, install it from the Play Store: ',
+        h('a', { href: 'https://play.google.com/store/apps/details?id=com.google.android.tts', target: '_blank', rel: 'noopener' }, 'Speech Recognition & Synthesis from Google'), ', then repeat step 3.'),
+      h('li', {}, 'Close Chrome or ReadAloud completely (open recent apps and swipe it away), open it again and tap ', h('strong', {}, 'Run speech test'), '.'),
+    ),
+    h('div', { class: 'row' }, runBtn, copyBtn),
+    results,
+  );
+
   // ----- Help -----
   const help = h('section', { class: 'help' },
     h('h3', {}, 'Getting more voices'),
     h('p', {}, 'ReadAloud uses the voices installed on your tablet. To add voices or switch between Samsung and Google voices:'),
     h('ol', {},
       h('li', {}, 'Open the Android ', h('strong', {}, 'Settings'), ' app.'),
-      h('li', {}, 'Go to ', h('strong', {}, 'General management → Text-to-speech output'), '.'),
-      h('li', {}, 'Under ', h('strong', {}, 'Preferred engine'), ' choose ', h('strong', {}, 'Samsung text-to-speech engine'), ' or ', h('strong', {}, 'Speech Recognition and Synthesis from Google'), '.'),
-      h('li', {}, 'Tap the ', h('strong', {}, '⚙ gear'), ' next to the engine, then ', h('strong', {}, 'Install voice data'), ' and download the voices you like.'),
+      h('li', {}, 'Go to ', h('strong', {}, 'General management → Text-to-speech'), '.'),
+      h('li', {}, 'Make sure ', h('strong', {}, 'Preferred engine'), ' is ', h('strong', {}, 'Speech Recognition and Synthesis from Google'), '.'),
+      h('li', {}, 'Tap the small ', h('strong', {}, '⚙ gear'), ' right next to the engine name, then ', h('strong', {}, 'Install voice data'), ' and download the voices you like (e.g. English (South Africa)).'),
       h('li', {}, 'Close ReadAloud completely (swipe it away from recent apps) and open it again so the new voices appear here.'),
     ),
-    h('p', { class: 'hint' }, 'Chrome usually lists the voices of the engine chosen as “Preferred engine”, so switch engines there to try both Samsung and Google voices.'),
+    h('p', { class: 'hint' }, 'Samsung voices may appear in the list but are blocked for Chrome on newer Samsung software. If one fails, ReadAloud automatically falls back to your tablet’s default voice.'),
   );
 
-  body.append(voiceSection, followSection, help);
+  body.append(voiceSection, trouble, followSection, help);
   openSheet('Reading settings', body, () => {
     if (speechSupported()) speechSynthesis.removeEventListener('voiceschanged', onVoices);
   });
+  if (focusTrouble) requestAnimationFrame(() => trouble.scrollIntoView({ block: 'start' }));
 }

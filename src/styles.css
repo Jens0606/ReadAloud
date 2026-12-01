@@ -237,3 +237,11 @@ a { color: var(--accent); }
 [hidden] { display: none !important; }
 /* Keep messages clear of the audio bar. */
 body:has(.player) #toasts { bottom: 150px; }
+.test-results dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: 0.95rem; }
+.test-results dt { font-weight: 600; }
+.test-results dd { margin: 0; overflow-wrap: anywhere; }
+.warn { background: #fdecea; color: #8a1c15; padding: 10px 12px; border-radius: 10px; }
+.report { width: 100%; min-height: 160px; margin-top: 12px; font: 0.8rem/1.4 monospace; }
+.player-alert { display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; padding: 10px 8px 10px 16px; border-radius: 12px; background: #fdecea; color: #8a1c15; font-weight: 500; }
+.player-alert span { flex: 1; }
+.settings section { scroll-margin-top: 90px; }

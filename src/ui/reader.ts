@@ -48,7 +48,11 @@ class ReaderView {
       onWord: (i, a, b) => this.showWord(i, a, b),
       onState: (p) => this.showState(p),
       onFinished: () => toast('Finished reading 🎉'),
-      onError: (m) => toast(m, 6000),
+      onError: (m) => this.showProblem(m),
+      onFallback: (mode) =>
+        toast(mode === 'lang'
+          ? 'Your chosen voice did not work, so ReadAloud is trying your tablet’s default voice for this language.'
+          : 'Trying your tablet’s default voice instead.', 6000),
     });
     this.narrator.rate = settings().rate;
     this.narrator.index = Math.min(meta.position, Math.max(0, model.sentences.length - 1));
@@ -270,7 +274,21 @@ class ReaderView {
     paintHighlight('tts-word', r ? [r] : []);
   }
 
+  private problem: HTMLElement | null = null;
+
+  /** A message that stays above the audio bar until the next successful play. */
+  private showProblem(message: string) {
+    this.problem?.remove();
+    const fix = h('button', { class: 'btn primary', type: 'button' }, 'How to fix');
+    const close = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Dismiss' }, icon('close'));
+    this.problem = h('div', { class: 'player-alert', role: 'alert' }, h('span', {}, message), fix, close);
+    fix.onclick = () => openSettings(this.narrator, true);
+    close.onclick = () => { this.problem?.remove(); this.problem = null; };
+    document.querySelector('.player')?.prepend(this.problem);
+  }
+
   private showState(playing: boolean) {
+    if (playing) { this.problem?.remove(); this.problem = null; }
     this.playBtn.replaceChildren(icon(playing ? 'pause' : 'play'));
     this.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     this.root.classList.toggle('is-playing', playing);

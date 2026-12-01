@@ -1,5 +1,88 @@
 import { speakable, type TextModel } from './textmodel';
 
+// ---------- diagnostics ----------
+
+/** Recent speech events, shown in Settings → "Voice not working?" */
+export const speechLog: string[] = [];
+export function logSpeech(msg: string) {
+  const t = new Date().toLocaleTimeString();
+  speechLog.push(`${t} ${msg}`);
+  if (speechLog.length > 60) speechLog.shift();
+}
+
+let lastCancel = 0;
+
+/** Cancels only if something is actually queued; Android's engine can
+ *  silently drop the next utterance after an unnecessary cancel(). */
+export function safeCancel() {
+  try {
+    if (speechSynthesis.speaking || speechSynthesis.pending) {
+      speechSynthesis.cancel();
+      lastCancel = Date.now();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Milliseconds to wait so we never speak right after a cancel(). */
+function settleDelay(): number {
+  return Math.max(0, 300 - (Date.now() - lastCancel));
+}
+
+export type VoiceMode = 'voice' | 'lang' | 'plain';
+
+export function applyVoice(u: SpeechSynthesisUtterance, voice: SpeechSynthesisVoice | null, mode: VoiceMode) {
+  if (mode === 'voice' && voice) {
+    u.voice = voice;
+    u.lang = voice.lang;
+  } else if (mode !== 'plain' && voice) {
+    u.lang = voice.lang;
+  }
+}
+
+export interface SpeakTestResult {
+  ok: boolean;
+  started: boolean;
+  boundaries: boolean;
+  error?: string;
+  ms: number;
+}
+
+/** Speaks one phrase and reports exactly what happened (used by the speech test). */
+export function speakTest(text: string, voice: SpeechSynthesisVoice | null, mode: VoiceMode, rate = 1): Promise<SpeakTestResult> {
+  return new Promise((resolve) => {
+    safeCancel();
+    setTimeout(() => {
+      const t0 = Date.now();
+      const u = new SpeechSynthesisUtterance(text);
+      applyVoice(u, voice, mode);
+      u.rate = rate;
+      let started = false;
+      let boundaries = false;
+      let done = false;
+      const finish = (ok: boolean, error?: string) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        const r = { ok, started, boundaries, error, ms: Date.now() - t0 };
+        logSpeech(`test mode=${mode} voice=${voice?.name ?? '-'} → ${ok ? 'OK' : 'FAIL ' + error}${boundaries ? ' (word events)' : ''}`);
+        resolve(r);
+      };
+      u.onstart = () => (started = true);
+      u.onboundary = () => (boundaries = true);
+      u.onend = () => finish(true);
+      u.onerror = (e) => finish(false, e.error);
+      const timer = setTimeout(() => finish(false, started ? 'no-end' : 'no-start (engine did not respond)'), 12000);
+      (window as any).__raTestUtterance = u; // keep a reference (Chrome GC bug)
+      if (speechSynthesis.paused) speechSynthesis.resume();
+      speechSynthesis.speak(u);
+    }, settleDelay() + 50);
+  });
+}
+
+// ---------- narrator ----------
+
 export interface NarratorEvents {
   /** Current sentence changed (also fires when paused/seeking). */
   onSentence(index: number): void;
@@ -8,12 +91,14 @@ export interface NarratorEvents {
   onState(playing: boolean): void;
   onFinished(): void;
   onError(message: string): void;
+  /** The chosen voice failed and a simpler setting is being used instead. */
+  onFallback?(mode: VoiceMode): void;
 }
 
 /**
  * Speaks a TextModel sentence by sentence with the Web Speech API.
- * Speaking one sentence at a time gives us exact highlighting, reliable
- * resume and avoids Chrome cutting off long utterances.
+ * Speaking one sentence at a time gives exact highlighting and reliable
+ * resume, and avoids Chrome cutting off long utterances.
  */
 export class Narrator {
   index = 0;
@@ -22,13 +107,15 @@ export class Narrator {
   voice: SpeechSynthesisVoice | null = null;
   /** True once the engine has sent at least one word-boundary event. */
   wordBoundaries = false;
+  /** How the voice is applied; degrades automatically if the engine rejects it. */
+  mode: VoiceMode = 'voice';
 
-  private token = 0;
   /** Kept referenced so Chrome does not garbage-collect it mid-sentence. */
   current: SpeechSynthesisUtterance | null = null;
+  private token = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
-  private errors = 0;
+  private failures = 0;
 
   constructor(private model: TextModel, private ev: NarratorEvents) {}
 
@@ -40,6 +127,7 @@ export class Narrator {
     if (this.count === 0) return;
     if (this.index >= this.count) this.index = 0;
     this.playing = true;
+    this.failures = 0;
     this.ev.onState(true);
     this.speakCurrent(0);
   }
@@ -81,7 +169,9 @@ export class Narrator {
 
   setVoice(v: SpeechSynthesisVoice | null) {
     this.voice = v;
+    this.mode = 'voice';
     this.wordBoundaries = false;
+    this.failures = 0;
     if (this.playing) this.speakCurrent(0);
   }
 
@@ -96,19 +186,14 @@ export class Narrator {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.timer = this.watchdog = null;
     this.current = null;
-    try {
-      speechSynthesis.cancel();
-    } catch {
-      /* ignore */
-    }
+    safeCancel();
   }
 
-  private speakCurrent(delayMs: number) {
+  private speakCurrent(pauseMs: number) {
     this.halt();
     const token = this.token;
     this.ev.onSentence(this.index);
-    // A short pause after cancel() avoids Chrome dropping the next utterance.
-    this.timer = setTimeout(() => this.utter(token), Math.max(60, delayMs));
+    this.timer = setTimeout(() => this.utter(token), Math.max(pauseMs, settleDelay()));
   }
 
   private utter(token: number) {
@@ -122,15 +207,12 @@ export class Narrator {
     // speakable() only trims; map boundary offsets back into the sentence.
     const lead = s.text.indexOf(text.slice(0, Math.min(8, text.length)));
     const shift = lead > 0 ? lead : 0;
-    if (this.voice) {
-      u.voice = this.voice;
-      u.lang = this.voice.lang;
-    }
+    applyVoice(u, this.voice, this.mode);
     u.rate = this.rate;
     let started = false;
     u.onstart = () => {
       started = true;
-      if (token === this.token) this.errors = 0;
+      if (token === this.token) this.failures = 0;
     };
     u.onboundary = (e) => {
       if (token !== this.token || e.name === 'sentence') return;
@@ -143,33 +225,55 @@ export class Narrator {
       this.ev.onWord(this.index, e.charIndex + shift, e.charIndex + shift + len);
     };
     u.onend = () => {
-      if (token === this.token) this.advance(token);
+      if (token !== this.token) return;
+      this.failures = 0;
+      this.advance(token);
     };
     u.onerror = (e) => {
+      // Errors for utterances we cancelled ourselves are expected.
       if (token !== this.token) return;
-      if (e.error === 'interrupted' || e.error === 'canceled') return;
-      this.errors++;
-      if (this.errors >= 3) {
-        this.pause();
-        this.ev.onError(
-          e.error === 'not-allowed'
-            ? 'Tap play to start reading.'
-            : `The voice stopped working (${e.error}). Try another voice in Settings.`,
-        );
-      } else this.advance(token);
+      logSpeech(`error "${e.error}" mode=${this.mode} voice=${this.voice?.name ?? '-'}`);
+      this.fail(token, e.error);
     };
     this.current = u;
+    if (speechSynthesis.paused) speechSynthesis.resume();
     speechSynthesis.speak(u);
 
-    // Some Android engines occasionally never start; retry once, then skip.
+    // Some engines never start or never finish: retry rather than hang.
     this.watchdog = setTimeout(() => {
-      if (token !== this.token || started || speechSynthesis.speaking) return;
-      this.errors++;
-      if (this.errors >= 3) {
-        this.pause();
-        this.ev.onError('The speech engine is not responding. Try another voice in Settings.');
-      } else this.speakCurrent(0);
-    }, 4000);
+      if (token !== this.token) return;
+      if (!started && !speechSynthesis.speaking) {
+        logSpeech(`no start after 3s mode=${this.mode}`);
+        this.fail(token, 'no response');
+      }
+    }, 3000);
+  }
+
+  private fail(token: number, code: string) {
+    if (token !== this.token || !this.playing) return;
+    this.failures++;
+    if (this.failures < 2) {
+      this.speakCurrent(0);
+      return;
+    }
+    // Two failures in a row: try a simpler way of choosing the voice.
+    const nextMode: VoiceMode | null = this.mode === 'voice' ? 'lang' : this.mode === 'lang' ? 'plain' : null;
+    if (nextMode) {
+      logSpeech(`falling back to mode=${nextMode}`);
+      this.mode = nextMode;
+      this.failures = 0;
+      this.ev.onFallback?.(nextMode);
+      this.speakCurrent(0);
+      return;
+    }
+    this.playing = false;
+    this.halt();
+    this.ev.onState(false);
+    this.ev.onError(
+      code === 'not-allowed'
+        ? 'Tap play to start reading.'
+        : `Your tablet's speech engine is not working (error: ${code}). Open ⚙ Settings → “Voice not working?” for the fix.`,
+    );
   }
 
   private advance(token: number) {
