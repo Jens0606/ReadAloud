@@ -29,7 +29,7 @@ ReadAloud uses the voices installed on your tablet. To add more:
 | Stage | What it adds | Status |
 |---|---|---|
 | 1 | Upload PDFs, text extraction (with OCR for scanned pages), library | ✅ |
-| 2 | Reader with read-aloud, sentence & word highlighting, voices, speed | ⏳ |
+| 2 | Reader with read-aloud, sentence & word highlighting, voices, speed | ✅ |
 | 3 | Highlights, comments, notes panel, Markdown export | ⏳ |
 | 4 | Bionic reading mode | ⏳ |
 | 5 | Installable app, works offline | ⏳ |
