@@ -1,12 +1,16 @@
 import { getDoc, getText, updateDoc } from '../db';
 import { settings, updateSettings } from '../settings';
-import { Narrator } from '../speech';
+import { Narrator, type NarratorEvents, type NarratorLike } from '../speech';
+import { isInstalled } from '../tts/builtin';
+import { PiperNarrator } from '../tts/piper-narrator';
+import type { EngineKind } from '../settings';
+import { voiceSetupDialog } from './voice-setup';
 import { buildModel, type TextModel } from '../textmodel';
 import type { DocMeta } from '../types';
 import { loadVoices, pickVoice, speechSupported } from '../voices';
 import { h, icon, toast } from './dom';
 import { paintHighlight, rangeForOffsets } from './ranges';
-import { openSettings, openSpeed, formatRate } from './reader-settings';
+import { openSettings, openSpeed, formatRate, type ReaderControls } from './reader-settings';
 
 export type Dispose = () => void;
 
@@ -23,8 +27,10 @@ export async function renderReader(root: HTMLElement, id: string): Promise<Dispo
   return new ReaderView(root, meta, model).dispose;
 }
 
-class ReaderView {
-  private narrator: Narrator;
+class ReaderView implements ReaderControls {
+  device: Narrator;
+  builtin: PiperNarrator;
+  narrator: NarratorLike;
   private sentenceEls: HTMLElement[] = [];
   private paraEls: HTMLElement[] = [];
   private article: HTMLElement;
@@ -43,7 +49,7 @@ class ReaderView {
   private disposed = false;
 
   constructor(private root: HTMLElement, private meta: DocMeta, private model: TextModel) {
-    this.narrator = new Narrator(model, {
+    const ev: NarratorEvents = {
       onSentence: (i) => this.showSentence(i),
       onWord: (i, a, b) => this.showWord(i, a, b),
       onState: (p) => this.showState(p),
@@ -53,9 +59,17 @@ class ReaderView {
         toast(mode === 'lang'
           ? 'Your chosen voice did not work, so ReadAloud is trying your tablet’s default voice for this language.'
           : 'Trying your tablet’s default voice instead.', 6000),
-    });
-    this.narrator.rate = settings().rate;
-    this.narrator.index = Math.min(meta.position, Math.max(0, model.sentences.length - 1));
+      onBuffering: (busy, msg) => this.showBuffering(busy, msg),
+    };
+    this.device = new Narrator(model, ev);
+    this.builtin = new PiperNarrator(model, ev);
+    this.builtin.voiceId = settings().builtinVoice;
+    const start = Math.min(meta.position, Math.max(0, model.sentences.length - 1));
+    for (const n of [this.device, this.builtin]) {
+      n.rate = settings().rate;
+      n.index = start;
+    }
+    this.narrator = settings().engine === 'device' ? this.device : this.builtin;
 
     this.article = this.renderText();
     this.chip = h('button', { class: 'read-here', type: 'button', hidden: true }, icon('play'), 'Read from here');
@@ -75,7 +89,9 @@ class ReaderView {
     if (this.disposed) return;
     this.disposed = true;
     this.savePosition(true);
-    this.narrator.destroy();
+    this.device.destroy();
+    this.builtin.destroy();
+    this.clearMediaSession();
     this.releaseWakeLock();
     paintHighlight('tts-word', []);
     this.cleanups.forEach((c) => c());
@@ -119,7 +135,7 @@ class ReaderView {
 
   private build() {
     const settingsBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Reading settings' }, icon('settings'));
-    settingsBtn.onclick = () => openSettings(this.narrator);
+    settingsBtn.onclick = () => openSettings(this);
 
     const n = this.model.sentences.length;
     this.slider = h('input', {
@@ -137,7 +153,7 @@ class ReaderView {
 
     prev.onclick = () => this.narrator.prev();
     next.onclick = () => this.narrator.next();
-    this.playBtn.onclick = () => this.narrator.toggle();
+    this.playBtn.onclick = () => this.togglePlay();
     this.speedBtn.onclick = () =>
       openSpeed(this.speedBtn, this.narrator.rate, (r) => {
         this.narrator.setRate(r);
@@ -152,16 +168,12 @@ class ReaderView {
       toast(on ? 'Follow along: on' : 'Follow along: off', 1800);
       if (on) this.scrollToSentence(this.narrator.index, 'smooth');
     };
-    voiceBtn.onclick = () => openSettings(this.narrator);
+    voiceBtn.onclick = () => openSettings(this);
     this.slider.oninput = () => {
       this.narrator.seek(Number(this.slider.value));
       this.scrollToSentence(this.narrator.index, 'instant');
     };
 
-    if (!speechSupported()) {
-      this.playBtn.disabled = true;
-      toast('Reading aloud is not supported in this browser. Please use Chrome.', 8000);
-    }
 
     const player = h('div', { class: 'player', role: 'region', 'aria-label': 'Audio controls' },
       this.slider,
@@ -213,7 +225,7 @@ class ReaderView {
       const idx = Number(this.chip.dataset.s);
       this.hideChip();
       this.narrator.seek(idx);
-      if (!this.narrator.playing) this.narrator.play();
+      if (!this.narrator.playing) this.togglePlay();
     };
     on(window, 'scroll', () => this.hideChip(), { passive: true });
 
@@ -230,7 +242,7 @@ class ReaderView {
 
     on(document, 'keydown', (e: KeyboardEvent) => {
       if ((e.target as Element)?.closest?.('input, select, textarea, dialog')) return;
-      if (e.key === ' ') { e.preventDefault(); this.narrator.toggle(); }
+      if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
       else if (e.key === 'ArrowRight') this.narrator.next();
       else if (e.key === 'ArrowLeft') this.narrator.prev();
     });
@@ -245,10 +257,7 @@ class ReaderView {
   private async initVoice() {
     const voices = await loadVoices();
     if (this.disposed) return;
-    this.narrator.voice = pickVoice(voices, settings().voiceURI);
-    if (speechSupported() && voices.length === 0) {
-      toast('No voices found on this device. See Settings for how to install one.', 6000);
-    }
+    this.device.voice = pickVoice(voices, settings().voiceURI);
   }
 
   // ---------- narrator callbacks ----------
@@ -282,7 +291,7 @@ class ReaderView {
     const fix = h('button', { class: 'btn primary', type: 'button' }, 'How to fix');
     const close = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Dismiss' }, icon('close'));
     this.problem = h('div', { class: 'player-alert', role: 'alert' }, h('span', {}, message), fix, close);
-    fix.onclick = () => openSettings(this.narrator, true);
+    fix.onclick = () => openSettings(this, true);
     close.onclick = () => { this.problem?.remove(); this.problem = null; };
     document.querySelector('.player')?.prepend(this.problem);
   }
@@ -292,6 +301,8 @@ class ReaderView {
     this.playBtn.replaceChildren(icon(playing ? 'pause' : 'play'));
     this.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     this.root.classList.toggle('is-playing', playing);
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+    if (!playing) this.showBuffering(false);
     if (playing) {
       this.requestWakeLock();
       if (settings().autoScroll) this.followSentence(this.narrator.index);
@@ -299,6 +310,71 @@ class ReaderView {
       this.releaseWakeLock();
       paintHighlight('tts-word', []);
     }
+  }
+
+  // ---------- engines ----------
+
+  /** Play/pause, offering the one-time voice download for the built-in voice. */
+  async togglePlay() {
+    if (this.narrator.playing) return this.narrator.pause();
+    if (this.narrator === this.builtin) {
+      const id = this.builtin.voiceId;
+      if (!id || !(await isInstalled(id))) {
+        const chosen = await voiceSetupDialog();
+        if (!chosen) return;
+        this.builtin.setVoice(chosen);
+      }
+    } else if (!speechSupported()) {
+      return this.showProblem('This browser cannot use the tablet voices. Switch to the built-in voices in ⚙ Settings.');
+    }
+    this.setupMediaSession();
+    this.narrator.play();
+  }
+
+  setEngine(kind: EngineKind) {
+    const next = kind === 'device' ? this.device : this.builtin;
+    if (next === this.narrator) return;
+    const wasPlaying = this.narrator.playing;
+    this.narrator.pause();
+    next.index = this.narrator.index;
+    next.rate = this.narrator.rate;
+    this.narrator = next;
+    updateSettings({ engine: kind });
+    this.problem?.remove();
+    if (wasPlaying) this.togglePlay();
+  }
+
+  setBuiltinVoice(id: string) {
+    this.builtin.setVoice(id);
+    if (this.narrator !== this.builtin) this.setEngine('builtin');
+  }
+
+  private showBuffering(busy: boolean, message?: string) {
+    this.playBtn.classList.toggle('busy', busy);
+    if (busy && message) {
+      this.status.replaceChildren(h('strong', {}, message), h('span', {}, 'This only takes long the first time.'));
+    } else this.updateStatus();
+  }
+
+  private setupMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    ms.metadata = new MediaMetadata({ title: this.meta.title, artist: 'ReadAloud', album: `${this.meta.pageCount} pages` });
+    const set = (a: MediaSessionAction, fn: (() => void) | null) => { try { ms.setActionHandler(a, fn); } catch { /* unsupported */ } };
+    set('play', () => { if (!this.narrator.playing) this.togglePlay(); });
+    set('pause', () => this.narrator.pause());
+    set('previoustrack', () => this.narrator.prev());
+    set('nexttrack', () => this.narrator.next());
+    set('seekbackward', () => this.narrator.seek(this.narrator.index - 3));
+    set('seekforward', () => this.narrator.seek(this.narrator.index + 3));
+  }
+
+  private clearMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    for (const a of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'] as MediaSessionAction[]) {
+      try { navigator.mediaSession.setActionHandler(a, null); } catch { /* ignore */ }
+    }
+    navigator.mediaSession.metadata = null;
   }
 
   // ---------- helpers ----------

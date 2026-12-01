@@ -1,12 +1,19 @@
 import { getSetting, setSetting } from './db';
 
+export type EngineKind = 'builtin' | 'device';
+
 export interface Settings {
   rate: number;
+  /** Which voice system reads aloud. */
+  engine: EngineKind;
+  /** Built-in (Piper) voice id. */
+  builtinVoice: string | null;
+  /** Device (Web Speech) voice. */
   voiceURI: string | null;
   autoScroll: boolean;
 }
 
-const DEFAULTS: Settings = { rate: 1, voiceURI: null, autoScroll: true };
+const DEFAULTS: Settings = { rate: 1, engine: 'builtin', builtinVoice: null, voiceURI: null, autoScroll: true };
 
 let current: Settings = { ...DEFAULTS };
 const listeners = new Set<(s: Settings) => void>();

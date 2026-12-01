@@ -3,3 +3,5 @@ dist
 public/ocr
 *.log
 .DS_Store
+public/tts
+public/voices

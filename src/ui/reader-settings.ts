@@ -1,5 +1,17 @@
 import { settings, updateSettings } from '../settings';
-import { logSpeech, speakTest, speechLog, type Narrator } from '../speech';
+import { logSpeech, speakTest, speechLog, type Narrator, type NarratorLike } from '../speech';
+import type { EngineKind } from '../settings';
+import type { PiperNarrator } from '../tts/piper-narrator';
+import { builtinVoiceList } from './voice-setup';
+
+/** What the settings sheet can control in the reader. */
+export interface ReaderControls {
+  device: Narrator;
+  builtin: PiperNarrator;
+  narrator: NarratorLike;
+  setEngine(kind: EngineKind): void;
+  setBuiltinVoice(id: string): void;
+}
 import { groupVoices, loadVoices, speechSupported, voiceLabel } from '../voices';
 import { toast } from './dom';
 import { h } from './dom';
@@ -31,11 +43,28 @@ export function openSpeed(anchor: HTMLElement, rate: number, onChange: (r: numbe
   openPopover(anchor, h('div', { class: 'speed-pop' }, h('div', { class: 'speed-title' }, 'Reading speed'), label, slider, chips));
 }
 
-export async function openSettings(narrator: Narrator, focusTrouble = false) {
+export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
+  const narrator = ctrl.device;
   const body = h('div', { class: 'settings' });
 
-  // ----- Voice -----
-  const voiceSection = h('section', {}, h('h3', {}, 'Voice'));
+  // ----- Engine choice -----
+  const engineSection = h('section', {}, h('h3', {}, 'Reading voice'));
+  const radio = (kind: EngineKind, title: string, desc: string) => {
+    const input = h('input', { type: 'radio', name: 'engine', value: kind, checked: settings().engine === kind });
+    input.onchange = () => { if (input.checked) { ctrl.setEngine(kind); showEngine(); } };
+    return h('label', { class: 'radio-row' }, input, h('span', {}, h('strong', {}, title), h('small', {}, desc)));
+  };
+  engineSection.append(
+    radio('builtin', 'Built-in voices (recommended)', 'Natural voices that come with ReadAloud. Work on any tablet, offline, and keep reading with the screen off.'),
+    radio('device', 'Tablet voices', 'The text-to-speech voices installed on your tablet (Samsung / Google). On some Samsung tablets these do not work in Chrome.'),
+  );
+  const builtinSection = h('section', {}, h('h3', {}, 'Built-in voices'));
+  builtinSection.append(await builtinVoiceList((id) => ctrl.setBuiltinVoice(id)));
+  builtinSection.append(h('p', { class: 'hint' }, 'Each voice is downloaded once and stored on this tablet. Word highlighting with these voices is estimated from the audio timing.'));
+
+
+  // ----- Device voice -----
+  const voiceSection = h('section', {}, h('h3', {}, 'Tablet voice'));
   const select = h('select', { class: 'select', 'aria-label': 'Voice' });
   const voiceInfo = h('p', { class: 'hint' });
   const testBtn = h('button', { class: 'btn', type: 'button' }, 'Test voice');
@@ -74,7 +103,7 @@ export async function openSettings(narrator: Narrator, focusTrouble = false) {
     describe();
   };
   testBtn.onclick = async () => {
-    if (narrator.playing) return toast('Pause the reading first to test a voice.');
+    if (ctrl.narrator.playing) return toast('Pause the reading first to test a voice.');
     testBtn.disabled = true;
     const r = await speakTest('Hello! This is how I will read your documents.', narrator.voice, 'voice', narrator.rate);
     testBtn.disabled = false;
@@ -101,7 +130,7 @@ export async function openSettings(narrator: Narrator, focusTrouble = false) {
   const runBtn = h('button', { class: 'btn primary', type: 'button' }, 'Run speech test');
   const copyBtn = h('button', { class: 'btn', type: 'button' }, 'Copy report');
   runBtn.onclick = async () => {
-    if (narrator.playing) narrator.pause();
+    if (ctrl.narrator.playing) ctrl.narrator.pause();
     runBtn.disabled = true;
     results.replaceChildren(h('p', {}, 'Testing… you should hear two short phrases.'));
     const voices = speechSynthesis.getVoices();
@@ -116,7 +145,7 @@ export async function openSettings(narrator: Narrator, focusTrouble = false) {
     lines.push(['Browser', navigator.userAgent.replace(/^Mozilla\/5\.0 /, '')]);
     results.replaceChildren(h('dl', {}, ...lines.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
     if (!plain.ok) {
-      results.append(h('p', { class: 'warn' }, 'Your tablet’s speech engine is not answering Chrome. Please follow the steps above to switch to the Google engine, then fully close and reopen ReadAloud.'));
+      results.append(h('p', { class: 'warn' }, 'Your tablet’s speech engine is not answering Chrome. Switch to “Built-in voices” at the top of this panel — they do not need the tablet’s speech engine.'));
     }
     runBtn.disabled = false;
   };
@@ -166,9 +195,16 @@ export async function openSettings(narrator: Narrator, focusTrouble = false) {
     h('p', { class: 'hint' }, 'Samsung voices may appear in the list but are blocked for Chrome on newer Samsung software. If one fails, ReadAloud automatically falls back to your tablet’s default voice.'),
   );
 
-  body.append(voiceSection, trouble, followSection, help);
+  const deviceParts = [voiceSection, trouble, help];
+  const showEngine = () => {
+    const dev = settings().engine === 'device';
+    builtinSection.hidden = dev;
+    deviceParts.forEach((p) => (p.hidden = !dev));
+  };
+  showEngine();
+  body.append(engineSection, builtinSection, voiceSection, trouble, followSection, help);
   openSheet('Reading settings', body, () => {
     if (speechSupported()) speechSynthesis.removeEventListener('voiceschanged', onVoices);
   });
-  if (focusTrouble) requestAnimationFrame(() => trouble.scrollIntoView({ block: 'start' }));
+  if (focusTrouble) requestAnimationFrame(() => (settings().engine === 'device' ? trouble : engineSection).scrollIntoView({ block: 'start' }));
 }

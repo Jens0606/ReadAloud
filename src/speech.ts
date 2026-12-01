@@ -83,6 +83,22 @@ export function speakTest(text: string, voice: SpeechSynthesisVoice | null, mode
 
 // ---------- narrator ----------
 
+/** What the reader needs from any narrator (device voices or built-in voice). */
+export interface NarratorLike {
+  index: number;
+  playing: boolean;
+  rate: number;
+  readonly count: number;
+  play(): void;
+  pause(): void;
+  toggle(): void;
+  seek(index: number): void;
+  next(): void;
+  prev(): void;
+  setRate(rate: number): void;
+  destroy(): void;
+}
+
 export interface NarratorEvents {
   /** Current sentence changed (also fires when paused/seeking). */
   onSentence(index: number): void;
@@ -93,6 +109,8 @@ export interface NarratorEvents {
   onError(message: string): void;
   /** The chosen voice failed and a simpler setting is being used instead. */
   onFallback?(mode: VoiceMode): void;
+  /** Built-in voice: preparing audio (true) / ready (false). */
+  onBuffering?(busy: boolean, message?: string): void;
 }
 
 /**
@@ -100,7 +118,7 @@ export interface NarratorEvents {
  * Speaking one sentence at a time gives exact highlighting and reliable
  * resume, and avoids Chrome cutting off long utterances.
  */
-export class Narrator {
+export class Narrator implements NarratorLike {
   index = 0;
   playing = false;
   rate = 1;

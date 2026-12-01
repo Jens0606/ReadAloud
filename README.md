@@ -2,7 +2,7 @@
 
 An audiobook-style PDF reader for your tablet. Add a PDF and ReadAloud turns it into clean, readable text. Scanned PDFs are supported too: their text is recognised with OCR. Later stages add reading aloud with highlighting, notes and bionic reading.
 
-**Privacy:** everything stays on your device. PDFs, text, notes and settings are stored in the browser's own storage (IndexedDB) and are never uploaded. Even the OCR engine runs on the tablet.
+**Privacy:** everything stays on your device. PDFs, text, notes and settings are stored in the browser's own storage (IndexedDB) and are never uploaded. Even the OCR engine and the built-in voices run on the tablet.
 
 **Live app:** https://jens0606.github.io/ReadAloud/
 
@@ -18,9 +18,12 @@ An audiobook-style PDF reader for your tablet. Add a PDF and ReadAloud turns it 
 
 > Install support (full screen, works offline) is completed in Stage 5. Until then, "Add to home screen" creates a shortcut.
 
-### More voices (for reading aloud)
-ReadAloud uses the voices installed on your tablet. To add more:
-**Android Settings → General management → Text-to-speech output →** choose an engine (Samsung or Google) **→ ⚙ settings → Install voice data**.
+### Voices
+ReadAloud has **built-in voices** (recommended). The first time you press ▶ it asks you to download one voice (about 90 MB, once). After that the voice is stored on the tablet and works offline. These voices do not depend on the tablet's text-to-speech settings, which on newer Samsung tablets often do not work in Chrome.
+
+You can also switch to **Tablet voices** in ⚙ Settings to use the Android text-to-speech engine. There is a "Voice not working?" checker there.
+
+Built-in voices use [Piper](https://github.com/rhasspy/piper) (MIT) with voice models from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Each voice model has its own licence (see `voices/<voice>.MODEL_CARD.txt` on the site); some are for non-commercial use only.
 
 ---
 

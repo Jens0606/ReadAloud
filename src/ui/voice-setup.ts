@@ -1,0 +1,96 @@
+import { settings, updateSettings } from '../settings';
+import { engine, engineInstalled, ENGINE_BYTES, isInstalled, listBuiltinVoices, removeVoice, type BuiltinVoice } from '../tts/builtin';
+import { h, toast } from './dom';
+
+const mb = (b: number) => `${Math.round(b / 1_000_000)} MB`;
+
+/** A list of built-in voices with Download / Use / Delete, used in the setup dialog and in Settings. */
+export async function builtinVoiceList(onChosen: (id: string) => void): Promise<HTMLElement> {
+  const wrap = h('div', { class: 'voice-list' });
+  const voices = await listBuiltinVoices();
+  const engineReady = await engineInstalled();
+  if (voices.length === 0) {
+    wrap.append(h('p', { class: 'warn' }, 'The built-in voices could not be loaded. Check your internet connection and try again.'));
+    return wrap;
+  }
+  for (const v of voices) wrap.append(await voiceRow(v, engineReady, onChosen, () => refresh()));
+  async function refresh() {
+    const fresh = await builtinVoiceList(onChosen);
+    wrap.replaceWith(fresh);
+  }
+  return wrap;
+}
+
+async function voiceRow(v: BuiltinVoice, engineReady: boolean, onChosen: (id: string) => void, refresh: () => void): Promise<HTMLElement> {
+  const installed = await isInstalled(v.id);
+  const chosen = settings().builtinVoice === v.id;
+  const size = installed ? 'Downloaded' : `${mb(v.bytes + (engineReady ? 0 : ENGINE_BYTES))} download`;
+  const status = h('div', { class: 'voice-meta' }, `${v.accent} · ${v.gender} · ${size}`);
+  const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
+  const progress = h('div', { class: 'progress', hidden: true }, bar);
+  const actions = h('div', { class: 'voice-actions' });
+  const row = h('div', { class: 'voice-row' + (chosen ? ' chosen' : '') },
+    h('div', { class: 'voice-info' }, h('div', { class: 'voice-name' }, v.name, chosen ? h('span', { class: 'badge' }, 'In use') : null), status, progress),
+    actions,
+  );
+
+  const use = () => {
+    updateSettings({ builtinVoice: v.id, engine: 'builtin' });
+    onChosen(v.id);
+    refresh();
+  };
+
+  if (installed) {
+    if (!chosen) actions.append(h('button', { class: 'btn primary', type: 'button', onclick: use }, 'Use'));
+    const del = h('button', { class: 'btn', type: 'button', 'aria-label': `Delete ${v.name}` }, 'Delete');
+    del.onclick = async () => {
+      await removeVoice(v.id);
+      if (chosen) updateSettings({ builtinVoice: null });
+      toast(`${v.name} removed from this tablet.`);
+      refresh();
+    };
+    actions.append(del);
+  } else {
+    const dl = h('button', { class: 'btn primary', type: 'button' }, 'Download');
+    dl.onclick = async () => {
+      dl.disabled = true;
+      progress.hidden = false;
+      status.textContent = 'Downloading… keep this screen open.';
+      try {
+        await engine.load(v.id, (l, t) => {
+          const pct = t ? Math.min(100, Math.round((l / t) * 100)) : 0;
+          bar.style.width = pct + '%';
+          status.textContent = l >= t && t ? 'Preparing voice…' : `Downloading… ${mb(l)} of ${mb(t)}`;
+        });
+        toast(`${v.name} is ready.`);
+        use();
+      } catch (e) {
+        dl.disabled = false;
+        progress.hidden = true;
+        status.textContent = `Download failed: ${(e as Error).message}. Check your connection and try again.`;
+      }
+    };
+    actions.append(dl);
+  }
+  return row;
+}
+
+/** Shown when Play is pressed and no built-in voice is installed yet. Resolves with the chosen voice id. */
+export function voiceSetupDialog(): Promise<string | null> {
+  return new Promise(async (resolve) => {
+    let result: string | null = null;
+    const d = h('dialog', { class: 'dialog wide' });
+    const close = h('button', { class: 'btn', type: 'button' }, 'Not now');
+    const list = await builtinVoiceList((id) => { result = id; d.close(); });
+    d.append(
+      h('h2', {}, 'Choose a reading voice'),
+      h('p', {}, 'ReadAloud has its own natural voices that work on any tablet, even offline. Download one voice once (Wi-Fi recommended); after that it is stored on this tablet.'),
+      list,
+      h('div', { class: 'dialog-actions' }, close),
+    );
+    close.onclick = () => d.close();
+    d.addEventListener('close', () => { d.remove(); resolve(result); });
+    document.body.append(d);
+    d.showModal();
+  });
+}

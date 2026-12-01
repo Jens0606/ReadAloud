@@ -245,3 +245,18 @@ body:has(.player) #toasts { bottom: 150px; }
 .player-alert { display: flex; align-items: center; gap: 12px; margin: 8px 0 4px; padding: 10px 8px 10px 16px; border-radius: 12px; background: #fdecea; color: #8a1c15; font-weight: 500; }
 .player-alert span { flex: 1; }
 .settings section { scroll-margin-top: 90px; }
+.radio-row { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; min-height: 56px; cursor: pointer; }
+.radio-row input { width: 24px; height: 24px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+.radio-row span { display: flex; flex-direction: column; gap: 2px; }
+.radio-row small { color: var(--muted); font-size: 0.9rem; line-height: 1.4; }
+.voice-list { display: flex; flex-direction: column; gap: 10px; }
+.voice-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+.voice-row.chosen { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.voice-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.voice-name { font-weight: 700; display: flex; gap: 8px; align-items: center; }
+.voice-meta { color: var(--muted); font-size: 0.9rem; }
+.voice-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.dialog.wide { width: min(620px, calc(100vw - 32px)); }
+.play-btn.busy { position: relative; }
+.play-btn.busy::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 4px solid transparent; border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
