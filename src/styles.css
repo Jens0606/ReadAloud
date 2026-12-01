@@ -39,6 +39,8 @@ html, body {
   font-size: 18px;
   /* Stops Chrome's pull-to-refresh and bounce from interrupting reading. */
   overscroll-behavior: none;
+  /* Never let one long word/URL make the whole page wider than the screen. */
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
 }
 button, input, select { font: inherit; color: inherit; }
@@ -116,7 +118,7 @@ a { color: var(--accent); }
 
 /* Reader */
 .reader { padding: 24px max(20px, env(safe-area-inset-right)) 120px max(20px, env(safe-area-inset-left)); }
-.reader-text { max-width: 46em; margin: 0 auto; line-height: 1.7; font-size: 1.15rem; }
+.reader-text { max-width: 46em; margin: 0 auto; line-height: 1.7; font-size: 1.15rem; overflow-wrap: anywhere; }
 .page { margin-bottom: 32px; }
 .page-marker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid var(--border); padding-bottom: 4px; margin-bottom: 12px; }
 .muted { color: var(--muted); }

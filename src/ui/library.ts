@@ -1,5 +1,6 @@
 import { deleteDoc, listDocs, updateDoc } from '../db';
-import { importPdf } from '../importer';
+import { importPdf, reextract } from '../importer';
+import type { ExtractProgress } from '../extract';
 import type { DocMeta } from '../types';
 import { confirmDialog, menu, promptDialog } from './dialogs';
 import { h, icon, relativeTime, toast } from './dom';
@@ -45,6 +46,7 @@ export async function renderLibrary(root: HTMLElement) {
       e.stopPropagation();
       menu(moreBtn, [
         { label: 'Rename', icon: icon('edit'), action: () => rename(d) },
+        { label: 'Redo text extraction', icon: icon('refresh'), action: () => redo(d) },
         { label: 'Delete', icon: icon('trash'), danger: true, action: () => remove(d) },
       ]);
     };
@@ -86,6 +88,41 @@ export async function renderLibrary(root: HTMLElement) {
     }
   }
 
+  /** Shows the progress panel; returns callbacks for the extractor. */
+  function progressPanel(title: string) {
+    status.hidden = false;
+    const msg = h('div', { class: 'import-msg' }, title);
+    const note = h('div', { class: 'import-note', hidden: true });
+    const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
+    status.replaceChildren(msg, h('div', { class: 'progress big' }, bar), note);
+    return {
+      onProgress: (p: ExtractProgress) => {
+        msg.textContent = p.message;
+        const frac = (p.page - 1 + (p.phase === 'ocr' ? (p.pageProgress ?? 0) : 1)) / p.total;
+        bar.style.width = `${Math.round(frac * 100)}%`;
+      },
+      onOcrNeeded: (n: number) => {
+        note.hidden = false;
+        note.textContent = `This PDF has ${n} scanned page${n === 1 ? '' : 's'} without a text layer. ReadAloud is recognising the text (OCR). This is slower — roughly 5–20 seconds per page. Please keep this screen open.`;
+      },
+    };
+  }
+
+  async function redo(d: DocMeta) {
+    addBtn.disabled = true;
+    const ui = progressPanel(`Re-reading “${d.title}”…`);
+    try {
+      await reextract(d.id, ui.onProgress, ui.onOcrNeeded);
+      toast(`Text of “${d.title}” extracted again.`);
+    } catch (err) {
+      console.error(err);
+      toast(`Could not re-read “${d.title}”.`, 6000);
+    }
+    status.hidden = true;
+    addBtn.disabled = false;
+    refresh();
+  }
+
   async function handleFiles(files: File[]) {
     const pdfs = files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     if (pdfs.length === 0) {
@@ -94,24 +131,9 @@ export async function renderLibrary(root: HTMLElement) {
     }
     addBtn.disabled = true;
     for (const f of pdfs) {
-      status.hidden = false;
-      const msg = h('div', { class: 'import-msg' }, `Opening “${f.name}”…`);
-      const note = h('div', { class: 'import-note', hidden: true });
-      const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
-      status.replaceChildren(msg, h('div', { class: 'progress big' }, bar), note);
+      const ui = progressPanel(`Opening “${f.name}”…`);
       try {
-        const out = await importPdf(
-          f,
-          (p) => {
-            msg.textContent = p.message;
-            const frac = (p.page - 1 + (p.phase === 'ocr' ? (p.pageProgress ?? 0) : 1)) / p.total;
-            bar.style.width = `${Math.round(frac * 100)}%`;
-          },
-          (n) => {
-            note.hidden = false;
-            note.textContent = `This PDF has ${n} scanned page${n === 1 ? '' : 's'} without a text layer. ReadAloud is recognising the text (OCR). This is slower — roughly 5–20 seconds per page. Please keep this screen open.`;
-          },
-        );
+        const out = await importPdf(f, ui.onProgress, ui.onOcrNeeded);
         if (out.kind === 'duplicate') toast(`“${out.meta.title}” is already in your library.`);
         else if (out.kind === 'empty') toast(`Added “${out.meta.title}”, but no readable text was found in it.`, 6000);
         else toast(`Added “${out.meta.title}”${out.meta.ocrPages ? ` (${out.meta.ocrPages} page(s) read with OCR)` : ''}.`);

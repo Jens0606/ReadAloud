@@ -1,5 +1,5 @@
 import { extractPdf, type ExtractProgress } from './extract';
-import { getDoc, saveNewDoc } from './db';
+import { db, getDoc, getFile, saveNewDoc } from './db';
 import type { DocMeta } from './types';
 
 async function sha256(buf: ArrayBuffer): Promise<string> {
@@ -43,4 +43,25 @@ export async function importPdf(
   };
   await saveNewDoc(meta, new Blob([data], { type: 'application/pdf' }), { id, pages: res.pages });
   return { kind: charCount === 0 ? 'empty' : 'added', meta };
+}
+
+/** Re-runs text extraction on a stored PDF (e.g. after the extractor improves). */
+export async function reextract(
+  id: string,
+  onProgress: (p: ExtractProgress) => void,
+  onOcrNeeded: (pages: number) => void,
+): Promise<DocMeta> {
+  const [meta, file] = await Promise.all([getDoc(id), getFile(id)]);
+  if (!meta || !file) throw new Error('Document not found');
+  const res = await extractPdf(await file.blob.arrayBuffer(), onProgress, onOcrNeeded);
+  const charCount = res.pages.reduce((n, p) => n + p.paragraphs.reduce((m, s) => m + s.length, 0), 0);
+  const updated: DocMeta = { ...meta, pageCount: res.pageCount, ocrPages: res.ocrPages, charCount };
+  const d = await db();
+  const tx = d.transaction(['docs', 'texts'], 'readwrite');
+  await Promise.all([
+    tx.objectStore('docs').put(updated),
+    tx.objectStore('texts').put({ id, pages: res.pages }),
+    tx.done,
+  ]);
+  return updated;
 }

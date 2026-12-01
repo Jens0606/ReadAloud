@@ -48,6 +48,21 @@ describe('linesToParagraphs', () => {
     ]);
     expect(paras.length).toBe(2);
   });
+  it('keeps table-of-contents entries on separate lines', () => {
+    const paras = linesToParagraphs([
+      line('Cover', 700, 50, 10, 90), line('Praise for The Leadership Challenge', 686, 50, 10, 300),
+      line('Chapter 1: When Leaders Are at Their Best', 672, 50, 10, 330), line('Notes', 658, 50, 10, 90),
+      line('Chapter 2: Credibility Is the Foundation of', 644, 50, 10, 340), line('leadership', 630, 50, 10, 110),
+    ]);
+    expect(paras).toEqual(['Cover', 'Praise for The Leadership Challenge', 'Chapter 1: When Leaders Are at Their Best', 'Notes', 'Chapter 2: Credibility Is the Foundation of leadership']);
+  });
+  it('does not split prose at ordinary line ends', () => {
+    const paras = linesToParagraphs([
+      line('the quarter was difficult for many', 700, 50, 10, 470), line('Treasurers who had hedged early did', 686, 50, 10, 480),
+      line('better than those who waited.', 672, 50, 10, 300),
+    ]);
+    expect(paras.length).toBe(1);
+  });
   it('treats a different font size as a heading', () => {
     const paras = linesToParagraphs([line('Chapter One', 720, 50, 18, 200), line('Body text', 690), line('more body', 676)]);
     expect(paras[0]).toBe('Chapter One');

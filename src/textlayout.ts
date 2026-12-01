@@ -153,6 +153,11 @@ export function linesToParagraphs(lines: Line[]): string[] {
   const right = percentile(lines.map((l) => l.right), 0.9);
   const width = Math.max(1, right - left);
 
+  // A page where many lines stop well short of the right margin is a list
+  // (e.g. a table of contents). In prose only paragraph-final lines do.
+  const shortLines = lines.filter((l) => l.right < right - width * 0.3).length;
+  const listPage = lines.length >= 4 && shortLines / lines.length >= 0.4;
+
   const paras: string[] = [];
   let cur = lines[0].text;
   for (let i = 1; i < lines.length; i++) {
@@ -166,6 +171,10 @@ export function linesToParagraphs(lines: Line[]): string[] {
     else if (Math.abs(line.size - prev.size) > Math.max(line.size, prev.size) * 0.2) brk = true;
     else if (ends && prev.right < right - width * 0.15) brk = true;
     else if (ends && line.x > left + line.size * 0.8 && prev.x <= left + line.size * 0.5) brk = true;
+    // Lists and tables of contents: every line is its own entry unless it
+    // clearly continues the previous one (starts lower-case, or follows a
+    // hyphen/comma).
+    else if (listPage && /^[\p{Lu}\d•·▪◦‣–-]/u.test(line.text) && !/[-,–]$/.test(prev.text)) brk = true;
 
     if (brk) {
       paras.push(cur);
