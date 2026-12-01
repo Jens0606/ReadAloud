@@ -1,0 +1,67 @@
+type Attrs = Record<string, string | number | boolean | EventListener | undefined | null>;
+type Child = Node | string | null | undefined | false;
+
+/** Tiny helper to create elements: h('button', { class: 'x', onclick }, 'Label') */
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Attrs = {},
+  ...children: Child[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on') && typeof v === 'function') {
+      el.addEventListener(k.slice(2), v as EventListener);
+    } else if (v === true) {
+      el.setAttribute(k, '');
+    } else {
+      el.setAttribute(k, String(v));
+    }
+  }
+  for (const c of children) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return el;
+}
+
+const ICONS: Record<string, string> = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  back: '<path d="M15 18l-6-6 6-6"/>',
+  more: '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
+  book: '<path d="M4 5c3-1 6-1 8 1v14c-2-2-5-2-8-1zM20 5c-3-1-6-1-8 1v14c2-2 5-2 8-1z"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+
+export function icon(name: keyof typeof ICONS | string): SVGSVGElement {
+  const wrap = document.createElement('span');
+  wrap.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>`;
+  return wrap.firstElementChild as SVGSVGElement;
+}
+
+export function relativeTime(ts: number | null): string {
+  if (!ts) return 'Not opened yet';
+  const diff = Date.now() - ts;
+  const min = Math.round(diff / 60000);
+  if (min < 1) return 'Opened just now';
+  if (min < 60) return `Opened ${min} min ago`;
+  const hrs = Math.round(min / 60);
+  if (hrs < 24) return `Opened ${hrs} h ago`;
+  const days = Math.round(hrs / 24);
+  if (days === 1) return 'Opened yesterday';
+  if (days < 30) return `Opened ${days} days ago`;
+  return 'Opened ' + new Date(ts).toLocaleDateString();
+}
+
+export function toast(message: string, ms = 3500) {
+  let host = document.getElementById('toasts');
+  if (!host) {
+    host = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' });
+    document.body.append(host);
+  }
+  const t = h('div', { class: 'toast' }, message);
+  host.append(t);
+  setTimeout(() => t.remove(), ms);
+}

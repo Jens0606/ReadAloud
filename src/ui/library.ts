@@ -1,0 +1,141 @@
+import { deleteDoc, listDocs, updateDoc } from '../db';
+import { importPdf } from '../importer';
+import type { DocMeta } from '../types';
+import { confirmDialog, menu, promptDialog } from './dialogs';
+import { h, icon, relativeTime, toast } from './dom';
+
+export async function renderLibrary(root: HTMLElement) {
+  const fileInput = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, hidden: true });
+  const addBtn = h('button', { class: 'btn primary big', type: 'button' }, icon('plus'), 'Add PDF');
+  addBtn.onclick = () => fileInput.click();
+
+  const grid = h('div', { class: 'grid', role: 'list' });
+  const status = h('div', { class: 'import-status', hidden: true, role: 'status', 'aria-live': 'polite' });
+
+  root.replaceChildren(
+    h('header', { class: 'topbar' },
+      h('h1', { class: 'brand' }, icon('book'), 'ReadAloud'),
+      h('div', { class: 'spacer' }),
+      addBtn,
+      fileInput,
+    ),
+    h('main', { class: 'library' }, status, grid),
+  );
+
+  async function refresh() {
+    const docs = await listDocs();
+    grid.replaceChildren();
+    if (docs.length === 0) {
+      grid.append(
+        h('div', { class: 'empty' },
+          icon('book'),
+          h('h2', {}, 'Your library is empty'),
+          h('p', {}, 'Tap “Add PDF” to choose a document from your tablet. It is stored only on this device.'),
+        ),
+      );
+      return;
+    }
+    for (const d of docs) grid.append(card(d));
+  }
+
+  function card(d: DocMeta): HTMLElement {
+    const pct = Math.round(d.progress * 100);
+    const moreBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': `More options for ${d.title}` }, icon('more'));
+    moreBtn.onclick = (e) => {
+      e.stopPropagation();
+      menu(moreBtn, [
+        { label: 'Rename', icon: icon('edit'), action: () => rename(d) },
+        { label: 'Delete', icon: icon('trash'), danger: true, action: () => remove(d) },
+      ]);
+    };
+    const open = () => (location.hash = `#/read/${d.id}`);
+    return h('article', {
+      class: 'card', role: 'listitem', tabindex: 0,
+      onclick: open,
+      onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter') open(); },
+    },
+      h('div', { class: 'card-cover', 'aria-hidden': 'true' }, d.title.slice(0, 1).toUpperCase()),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, d.title), moreBtn),
+        h('div', { class: 'card-meta' },
+          `${d.pageCount} page${d.pageCount === 1 ? '' : 's'}`,
+          d.ocrPages > 0 ? h('span', { class: 'badge' }, 'OCR') : null,
+        ),
+        h('div', { class: 'progress', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Reading progress' },
+          h('div', { class: 'progress-fill', style: `width:${pct}%` }),
+        ),
+        h('div', { class: 'card-foot' }, h('span', {}, `${pct}% read`), h('span', {}, relativeTime(d.lastOpenedAt))),
+      ),
+    );
+  }
+
+  async function rename(d: DocMeta) {
+    const name = await promptDialog('Rename document', d.title);
+    if (name && name !== d.title) {
+      await updateDoc(d.id, { title: name });
+      refresh();
+    }
+  }
+
+  async function remove(d: DocMeta) {
+    const ok = await confirmDialog('Delete document?', `“${d.title}” and everything saved with it will be removed from this tablet. This cannot be undone.`, 'Delete', true);
+    if (ok) {
+      await deleteDoc(d.id);
+      toast('Document deleted');
+      refresh();
+    }
+  }
+
+  async function handleFiles(files: File[]) {
+    const pdfs = files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+    if (pdfs.length === 0) {
+      toast('Please choose a PDF file.');
+      return;
+    }
+    addBtn.disabled = true;
+    for (const f of pdfs) {
+      status.hidden = false;
+      const msg = h('div', { class: 'import-msg' }, `Opening “${f.name}”…`);
+      const note = h('div', { class: 'import-note', hidden: true });
+      const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
+      status.replaceChildren(msg, h('div', { class: 'progress big' }, bar), note);
+      try {
+        const out = await importPdf(
+          f,
+          (p) => {
+            msg.textContent = p.message;
+            const frac = (p.page - 1 + (p.phase === 'ocr' ? (p.pageProgress ?? 0) : 1)) / p.total;
+            bar.style.width = `${Math.round(frac * 100)}%`;
+          },
+          (n) => {
+            note.hidden = false;
+            note.textContent = `This PDF has ${n} scanned page${n === 1 ? '' : 's'} without a text layer. ReadAloud is recognising the text (OCR). This is slower — roughly 5–20 seconds per page. Please keep this screen open.`;
+          },
+        );
+        if (out.kind === 'duplicate') toast(`“${out.meta.title}” is already in your library.`);
+        else if (out.kind === 'empty') toast(`Added “${out.meta.title}”, but no readable text was found in it.`, 6000);
+        else toast(`Added “${out.meta.title}”${out.meta.ocrPages ? ` (${out.meta.ocrPages} page(s) read with OCR)` : ''}.`);
+      } catch (err) {
+        console.error(err);
+        const reason = err instanceof Error && /password/i.test(err.message) ? ' It is password-protected.' : '';
+        toast(`Could not open “${f.name}”.${reason}`, 6000);
+      }
+      await refresh();
+    }
+    status.hidden = true;
+    addBtn.disabled = false;
+  }
+
+  fileInput.onchange = () => {
+    const files = Array.from(fileInput.files ?? []);
+    fileInput.value = '';
+    handleFiles(files);
+  };
+  root.ondragover = (e) => e.preventDefault();
+  root.ondrop = (e) => {
+    e.preventDefault();
+    handleFiles(Array.from(e.dataTransfer?.files ?? []));
+  };
+
+  await refresh();
+}
