@@ -111,6 +111,8 @@ export interface NarratorEvents {
   onFallback?(mode: VoiceMode): void;
   /** Built-in voice: preparing audio (true) / ready (false). */
   onBuffering?(busy: boolean, message?: string): void;
+  /** Built-in voice: speech is being prepared more slowly than it is read. */
+  onSlow?(): void;
 }
 
 /**

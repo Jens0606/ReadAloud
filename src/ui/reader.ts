@@ -60,6 +60,9 @@ class ReaderView implements ReaderControls {
           ? 'Your chosen voice did not work, so ReadAloud is trying your tablet’s default voice for this language.'
           : 'Trying your tablet’s default voice instead.', 6000),
       onBuffering: (busy, msg) => this.showBuffering(busy, msg),
+      onSlow: () => toast(this.narrator.rate > 1
+        ? 'Your tablet is preparing speech slower than this reading speed. Try a lower speed, or a Light voice in ⚙ Settings.'
+        : 'Your tablet is preparing speech slower than it is read, so there are pauses. A Light voice (⚙ Settings) will be smoother.', 9000),
     };
     this.device = new Narrator(model, ev);
     this.builtin = new PiperNarrator(model, ev);

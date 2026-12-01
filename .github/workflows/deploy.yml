@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: public/voices
-          key: piper-voices-${{ hashFiles('scripts/fetch-voices.mjs') }}
+          key: voices-${{ hashFiles('scripts/fetch-voices.mjs') }}
       - name: Download built-in voices
         run: npm run fetch-voices
       - run: npm run build

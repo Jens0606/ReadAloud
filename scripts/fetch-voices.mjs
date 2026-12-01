@@ -6,11 +6,29 @@ import { mkdirSync, writeFileSync, existsSync, statSync, readFileSync } from 'no
 import { join } from 'node:path';
 
 const HF = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0';
+// Kokoro-82M (Apache-2.0). The "timestamped" export also reports how long each
+// sound lasts, which gives exact word highlighting; fall back to the plain one.
+const KOKORO_MODELS = [
+  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model_quantized.onnx',
+  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
+];
+// Full-precision model for tablets whose graphics chip can run it (much faster).
+const KOKORO_GPU_MODELS = [
+  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model.onnx',
+  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx',
+];
+const KOKORO_VOICES_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices';
+export const KOKORO_VOICES = [
+  { style: 'af_heart', name: 'Heart', accent: 'American', gender: 'female', recommended: true },
+  { style: 'af_bella', name: 'Bella', accent: 'American', gender: 'female' },
+  { style: 'bf_emma', name: 'Emma', accent: 'British', gender: 'female' },
+  { style: 'bm_george', name: 'George', accent: 'British', gender: 'male' },
+  { style: 'am_michael', name: 'Michael', accent: 'American', gender: 'male' },
+  { style: 'bm_fable', name: 'Fable', accent: 'British', gender: 'male' },
+];
 export const VOICES = [
   { id: 'en_US-lessac-medium', path: 'en/en_US/lessac/medium', name: 'Lessac', accent: 'American', gender: 'female' },
-  { id: 'en_GB-alba-medium', path: 'en/en_GB/alba/medium', name: 'Alba', accent: 'British (Scottish)', gender: 'female' },
   { id: 'en_GB-northern_english_male-medium', path: 'en/en_GB/northern_english_male/medium', name: 'Northern English', accent: 'British', gender: 'male' },
-  { id: 'en_US-ryan-medium', path: 'en/en_US/ryan/medium', name: 'Ryan', accent: 'American', gender: 'male' },
 ];
 
 const out = join(process.cwd(), 'public', 'voices');
@@ -24,13 +42,50 @@ async function download(url, dest) {
 }
 
 const available = [];
+
+// ----- Kokoro (natural voices) -----
+mkdirSync(join(out, 'kokoro'), { recursive: true });
+const modelPath = join(out, 'kokoro', 'model.onnx');
+for (const url of KOKORO_MODELS) {
+  try {
+    await download(url, modelPath);
+    console.log('kokoro model ok', url);
+    break;
+  } catch (e) {
+    console.warn('kokoro model skipped', e.message);
+  }
+}
+const gpuPath = join(out, 'kokoro', 'model-fp32.onnx');
+for (const url of KOKORO_GPU_MODELS) {
+  try {
+    await download(url, gpuPath);
+    console.log('kokoro gpu model ok', url);
+    break;
+  } catch (e) {
+    console.warn('kokoro gpu model skipped', e.message);
+  }
+}
+if (existsSync(modelPath)) {
+  for (const v of KOKORO_VOICES) {
+    const dest = join(out, 'kokoro', `${v.style}.bin`);
+    try {
+      await download(`${KOKORO_VOICES_URL}/${v.style}.bin`, dest);
+      available.push({ id: `kokoro-${v.style}`, family: 'kokoro', ...v, bytes: statSync(dest).size, sampleRate: 24000 });
+      console.log('voice ok', v.style);
+    } catch (e) {
+      console.warn('voice skipped', v.style, e.message);
+    }
+  }
+}
+
+// ----- Piper (light voices) -----
 for (const v of VOICES) {
   try {
     await download(`${HF}/${v.path}/${v.id}.onnx.json`, join(out, `${v.id}.onnx.json`));
     await download(`${HF}/${v.path}/${v.id}.onnx`, join(out, `${v.id}.onnx`));
     try { await download(`${HF}/${v.path}/MODEL_CARD`, join(out, `${v.id}.MODEL_CARD.txt`)); } catch { /* optional */ }
     const cfg = JSON.parse(readFileSync(join(out, `${v.id}.onnx.json`), 'utf8'));
-    available.push({ ...v, path: undefined, bytes: statSync(join(out, `${v.id}.onnx`)).size, sampleRate: cfg.audio.sample_rate });
+    available.push({ ...v, family: 'piper', path: undefined, bytes: statSync(join(out, `${v.id}.onnx`)).size, sampleRate: cfg.audio.sample_rate });
     console.log('voice ok', v.id);
   } catch (e) {
     console.warn('voice skipped', v.id, e.message);

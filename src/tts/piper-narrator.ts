@@ -10,7 +10,7 @@ interface Clip {
 }
 
 /**
- * Narrator that uses the built-in Piper voice: each sentence is turned into
+ * Narrator that uses the built-in voices (Kokoro or Piper): each sentence is turned into
  * audio in a background worker (the next few are prepared in advance) and
  * played through a normal <audio> element, so it does not depend on the
  * device's text-to-speech engine at all.
@@ -29,6 +29,7 @@ export class PiperNarrator implements NarratorLike {
   private raf = 0;
   private resumable = false;
   private lastWord = -1;
+  private stalls = 0;
 
   constructor(private model: TextModel, private ev: NarratorEvents) {
     this.audio.preload = 'auto';
@@ -127,6 +128,7 @@ export class PiperNarrator implements NarratorLike {
     this.lastWord = -1;
     this.ev.onSentence(this.index);
 
+    const started = performance.now();
     const slow = setTimeout(() => this.ev.onBuffering?.(true, 'Preparing voice…'), 300);
     let clip: Clip | null;
     try {
@@ -146,6 +148,11 @@ export class PiperNarrator implements NarratorLike {
     clearTimeout(slow);
     if (token !== this.token || !this.playing) return;
     this.ev.onBuffering?.(false);
+    // Waiting between sentences means synthesis is slower than playback.
+    if (performance.now() - started > 400 && this.index > 0) {
+      this.stalls++;
+      if (this.stalls === 3) this.ev.onSlow?.();
+    }
     if (!clip) return this.advance(token);
 
     this.audio.src = clip.url;
@@ -210,7 +217,9 @@ export class PiperNarrator implements NarratorLike {
         const url = URL.createObjectURL(pcmToWav(r.pcm, r.sampleRate));
         this.urls.set(i, url);
         const duration = r.pcm.length / r.sampleRate;
-        return { url, duration, words: wordTimings(text, lead > 0 ? lead : 0, duration, r.words) };
+        // Kept for diagnostics: how long synthesis took vs. audio length.
+        ((window as any).__raSynth ??= []).push({ ms: Math.round(r.ms), audio: Math.round(duration * 1000), exact: !!r.wordTimes });
+        return { url, duration, words: wordTimings(text, lead > 0 ? lead : 0, duration, r.words, r.wordTimes) };
       });
       p.catch(() => this.clips.delete(i));
     }

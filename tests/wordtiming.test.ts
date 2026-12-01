@@ -21,3 +21,15 @@ describe('wordTimings', () => {
     expect(wordTimings('Yes — no', 0, 1, [2, 2]).length).toBe(2);
   });
 });
+
+describe('exact word times', () => {
+  it('uses the model timings when word counts match', () => {
+    const w = wordTimings('Hello big world.', 0, 3, [3, 3, 4], [[0.1, 0.5], [0.6, 1.0], [1.2, 2.5]]);
+    expect(w.map((x) => [x.t0, x.t1])).toEqual([[0.1, 0.6], [0.6, 1.2], [1.2, 3]]);
+  });
+  it('ignores model timings that do not line up', () => {
+    const w = wordTimings('One two three', 0, 3, [2, 2, 2], [[0, 1]]);
+    expect(w.length).toBe(3);
+    expect(w[1].t0).toBeGreaterThan(0.5);
+  });
+});

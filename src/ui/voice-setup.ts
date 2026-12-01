@@ -1,5 +1,5 @@
 import { settings, updateSettings } from '../settings';
-import { engine, engineInstalled, ENGINE_BYTES, isInstalled, listBuiltinVoices, removeVoice, type BuiltinVoice } from '../tts/builtin';
+import { downloadSize, engine, hasWebGPU, isInstalled, listBuiltinVoices, removeVoice, type BuiltinVoice } from '../tts/builtin';
 import { h, toast } from './dom';
 
 const mb = (b: number) => `${Math.round(b / 1_000_000)} MB`;
@@ -8,29 +8,37 @@ const mb = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 export async function builtinVoiceList(onChosen: (id: string) => void): Promise<HTMLElement> {
   const wrap = h('div', { class: 'voice-list' });
   const voices = await listBuiltinVoices();
-  const engineReady = await engineInstalled();
   if (voices.length === 0) {
     wrap.append(h('p', { class: 'warn' }, 'The built-in voices could not be loaded. Check your internet connection and try again.'));
     return wrap;
   }
-  for (const v of voices) wrap.append(await voiceRow(v, engineReady, onChosen, () => refresh()));
-  async function refresh() {
-    const fresh = await builtinVoiceList(onChosen);
-    wrap.replaceWith(fresh);
+  const refresh = async () => wrap.replaceWith(await builtinVoiceList(onChosen));
+  const groups: [string, string, BuiltinVoice[]][] = [
+    ['Natural voices', (await hasWebGPU())
+      ? 'Recommended. The most human-sounding. One shared download of about 350 MB (the fast version for your tablet’s graphics chip), then each extra voice is under 1 MB.'
+      : 'Recommended. The most human-sounding. One shared download of about 100 MB, then each extra voice is under 1 MB.', voices.filter((v) => v.family === 'kokoro')],
+    ['Light voices', 'Smaller and quicker to start, but they sound more robotic.', voices.filter((v) => v.family === 'piper')],
+  ];
+  for (const [title, desc, list] of groups) {
+    if (list.length === 0) continue;
+    wrap.append(h('div', { class: 'voice-group' }, h('strong', {}, title), h('small', {}, desc)));
+    for (const v of list) wrap.append(await voiceRow(v, onChosen, refresh));
   }
   return wrap;
 }
 
-async function voiceRow(v: BuiltinVoice, engineReady: boolean, onChosen: (id: string) => void, refresh: () => void): Promise<HTMLElement> {
+async function voiceRow(v: BuiltinVoice, onChosen: (id: string) => void, refresh: () => void): Promise<HTMLElement> {
   const installed = await isInstalled(v.id);
   const chosen = settings().builtinVoice === v.id;
-  const size = installed ? 'Downloaded' : `${mb(v.bytes + (engineReady ? 0 : ENGINE_BYTES))} download`;
+  const need = await downloadSize(v);
+  const size = installed ? 'Downloaded' : need < 1_000_000 ? 'Quick download (under 1 MB)' : `${mb(need)} download`;
   const status = h('div', { class: 'voice-meta' }, `${v.accent} · ${v.gender} · ${size}`);
   const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
   const progress = h('div', { class: 'progress', hidden: true }, bar);
   const actions = h('div', { class: 'voice-actions' });
   const row = h('div', { class: 'voice-row' + (chosen ? ' chosen' : '') },
-    h('div', { class: 'voice-info' }, h('div', { class: 'voice-name' }, v.name, chosen ? h('span', { class: 'badge' }, 'In use') : null), status, progress),
+    h('div', { class: 'voice-info' }, h('div', { class: 'voice-name' }, v.name,
+      chosen ? h('span', { class: 'badge' }, 'In use') : v.recommended ? h('span', { class: 'badge' }, 'Best') : null), status, progress),
     actions,
   );
 
@@ -60,7 +68,7 @@ async function voiceRow(v: BuiltinVoice, engineReady: boolean, onChosen: (id: st
         await engine.load(v.id, (l, t) => {
           const pct = t ? Math.min(100, Math.round((l / t) * 100)) : 0;
           bar.style.width = pct + '%';
-          status.textContent = l >= t && t ? 'Preparing voice…' : `Downloading… ${mb(l)} of ${mb(t)}`;
+          status.textContent = l >= t && t ? 'Preparing voice…' : t > 2_000_000 ? `Downloading… ${mb(l)} of ${mb(t)}` : 'Downloading…';
         });
         toast(`${v.name} is ready.`);
         use();
@@ -84,7 +92,7 @@ export function voiceSetupDialog(): Promise<string | null> {
     const list = await builtinVoiceList((id) => { result = id; d.close(); });
     d.append(
       h('h2', {}, 'Choose a reading voice'),
-      h('p', {}, 'ReadAloud has its own natural voices that work on any tablet, even offline. Download one voice once (Wi-Fi recommended); after that it is stored on this tablet.'),
+      h('p', {}, 'ReadAloud has its own voices that work on any tablet, even offline. Download a voice once (Wi-Fi recommended); after that it is stored on this tablet.'),
       list,
       h('div', { class: 'dialog-actions' }, close),
     );

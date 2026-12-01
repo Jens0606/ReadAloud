@@ -19,11 +19,11 @@ An audiobook-style PDF reader for your tablet. Add a PDF and ReadAloud turns it 
 > Install support (full screen, works offline) is completed in Stage 5. Until then, "Add to home screen" creates a shortcut.
 
 ### Voices
-ReadAloud has **built-in voices** (recommended). The first time you press ▶ it asks you to download one voice (about 90 MB, once). After that the voice is stored on the tablet and works offline. These voices do not depend on the tablet's text-to-speech settings, which on newer Samsung tablets often do not work in Chrome.
+ReadAloud has **built-in voices** (recommended). The first time you press ▶ it asks you to download one voice (natural voices: about 350 MB once on tablets with a capable graphics chip, otherwise about 100 MB). After that the voice is stored on the tablet and works offline. These voices do not depend on the tablet's text-to-speech settings, which on newer Samsung tablets often do not work in Chrome.
 
 You can also switch to **Tablet voices** in ⚙ Settings to use the Android text-to-speech engine. There is a "Voice not working?" checker there.
 
-Built-in voices use [Piper](https://github.com/rhasspy/piper) (MIT) with voice models from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Each voice model has its own licence (see `voices/<voice>.MODEL_CARD.txt` on the site); some are for non-commercial use only.
+Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0), running on the tablet's graphics chip (WebGPU) when available. Light voices use [Piper](https://github.com/rhasspy/piper) (MIT) with models from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Each voice model has its own licence (see `voices/<voice>.MODEL_CARD.txt` on the site); some are for non-commercial use only.
 
 ---
 

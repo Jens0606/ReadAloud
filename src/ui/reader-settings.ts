@@ -60,7 +60,15 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
   );
   const builtinSection = h('section', {}, h('h3', {}, 'Built-in voices'));
   builtinSection.append(await builtinVoiceList((id) => ctrl.setBuiltinVoice(id)));
-  builtinSection.append(h('p', { class: 'hint' }, 'Each voice is downloaded once and stored on this tablet. Word highlighting with these voices is estimated from the audio timing.'));
+  const { engine } = await import('../tts/builtin');
+  if (engine.backend && engine.rtf !== null) {
+    const fast = engine.rtf < 0.6;
+    builtinSection.append(h('p', { class: fast ? 'hint' : 'warn' },
+      `Natural voices are running on this tablet’s ${engine.backend === 'webgpu' ? 'graphics chip' : 'processor'}, `
+      + `${fast ? 'fast enough for smooth reading' : 'which is slower than real time, so there may be pauses between sentences. Light voices are smoother on this tablet'}`
+      + ` (speed score ${(1 / engine.rtf).toFixed(1)}×).`));
+  }
+  builtinSection.append(h('p', { class: 'hint' }, 'Each voice is downloaded once and stored on this tablet.'));
 
 
   // ----- Device voice -----

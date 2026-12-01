@@ -28,6 +28,8 @@ copyAll(join(pub, 'tts'), [
   [join(ort, 'ort.wasm.min.js'), 'ort.wasm.min.js'],
   [join(ort, 'ort-wasm-simd-threaded.mjs'), 'ort-wasm-simd-threaded.mjs'],
   [join(ort, 'ort-wasm-simd-threaded.wasm'), 'ort-wasm-simd-threaded.wasm'],
+  [join(ort, 'ort-wasm-simd-threaded.jsep.wasm'), 'ort-wasm-simd-threaded.jsep.wasm'],
+  [join(ort, 'ort-wasm-simd-threaded.jsep.mjs'), 'ort-wasm-simd-threaded.jsep.mjs'],
   [join(process.cwd(), 'src', 'tts', 'piper-worker.js'), 'piper-worker.js'],
 ]);
 console.log('OCR and voice engine assets copied to public/');

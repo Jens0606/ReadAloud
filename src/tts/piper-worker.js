@@ -37,7 +37,12 @@ async function cachedBlob(url, onProgress) {
     if (onProgress) onProgress(loaded, total);
   }
   const blob = new Blob(chunks, { type: res.headers.get('Content-Type') || 'application/octet-stream' });
-  await cache.put(url, new Response(blob, { headers: { 'Content-Length': String(blob.size) } }));
+  try {
+    await cache.put(url, new Response(blob, { headers: { 'Content-Length': String(blob.size) } }));
+  } catch (e) {
+    // Not enough storage to keep it: still usable now, downloaded again next time.
+    console.warn('[voice] could not store', url, e);
+  }
   return blob;
 }
 

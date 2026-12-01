@@ -11,7 +11,13 @@ export interface WordSpan {
   t1: number;
 }
 
-export function wordTimings(text: string, offset: number, duration: number, phonemeWords: number[]): WordSpan[] {
+export function wordTimings(
+  text: string,
+  offset: number,
+  duration: number,
+  phonemeWords: number[],
+  exact?: [number, number][],
+): WordSpan[] {
   const words: { start: number; end: number; tok: string }[] = [];
   const re = /\S+/g;
   let m: RegExpExecArray | null;
@@ -19,6 +25,15 @@ export function wordTimings(text: string, offset: number, duration: number, phon
     if (/[\p{L}\p{N}]/u.test(m[0])) words.push({ start: m.index, end: m.index + m[0].length, tok: m[0] });
   }
   if (words.length === 0) return [];
+  const span0 = (w: { start: number; tok: string }) => {
+    const core = w.tok.replace(/[^\p{L}\p{N}]+$/u, '');
+    const lead = w.tok.length - w.tok.replace(/^[^\p{L}\p{N}]+/u, '').length;
+    return { start: offset + w.start + lead, end: offset + w.start + Math.max(lead + 1, core.length) };
+  };
+  // Exact timings reported by the voice model.
+  if (exact && exact.length === words.length) {
+    return words.map((w, i) => ({ ...span0(w), t0: exact[i][0], t1: i + 1 < exact.length ? exact[i + 1][0] : Math.max(exact[i][1], duration) }));
+  }
   const usePhonemes = phonemeWords.length === words.length;
   const weights = words.map((w, i) => {
     let base = usePhonemes ? phonemeWords[i] : w.tok.replace(/[^\p{L}\p{N}]/gu, '').length * 0.9 + 1;
@@ -34,8 +49,6 @@ export function wordTimings(text: string, offset: number, duration: number, phon
     const t0 = t;
     t += (weights[i] / total) * span;
     // Highlight only the word itself, not trailing punctuation.
-    const core = w.tok.replace(/[^\p{L}\p{N}]+$/u, '');
-    const lead2 = w.tok.length - w.tok.replace(/^[^\p{L}\p{N}]+/u, '').length;
-    return { start: offset + w.start + lead2, end: offset + w.start + Math.max(lead2 + 1, core.length), t0, t1: t };
+    return { ...span0(w), t0, t1: t };
   });
 }
