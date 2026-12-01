@@ -3,6 +3,7 @@ import { logSpeech, speakTest, speechLog, type Narrator, type NarratorLike } fro
 import type { EngineKind } from '../settings';
 import type { PiperNarrator } from '../tts/piper-narrator';
 import { builtinVoiceList } from './voice-setup';
+import * as builtinModule from '../tts/builtin';
 
 /** What the settings sheet can control in the reader. */
 export interface ReaderControls {
@@ -60,11 +61,12 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
   );
   const builtinSection = h('section', {}, h('h3', {}, 'Built-in voices'));
   builtinSection.append(await builtinVoiceList((id) => ctrl.setBuiltinVoice(id)));
-  const { engine } = await import('../tts/builtin');
+  const { engine } = builtinModule;
   if (engine.backend && engine.rtf !== null) {
-    const fast = engine.rtf < 0.6;
+    const fast = engine.rtf < 0.8;
+    const where = engine.backend === 'webgpu' ? 'graphics chip' : `processor (${engine.threads} core${engine.threads === 1 ? '' : 's'})`;
     builtinSection.append(h('p', { class: fast ? 'hint' : 'warn' },
-      `Natural voices are running on this tablet’s ${engine.backend === 'webgpu' ? 'graphics chip' : 'processor'}, `
+      `Natural voices are running on this tablet’s ${where}, `
       + `${fast ? 'fast enough for smooth reading' : 'which is slower than real time, so there may be pauses between sentences. Light voices are smoother on this tablet'}`
       + ` (speed score ${(1 / engine.rtf).toFixed(1)}×).`));
   }

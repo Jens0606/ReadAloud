@@ -115,6 +115,7 @@ export class PiperNarrator implements NarratorLike {
   }
 
   private dropClips() {
+    engine.clearQueue();
     this.clips.clear();
     this.urls.forEach((u) => URL.revokeObjectURL(u));
     this.urls.clear();
@@ -129,23 +130,49 @@ export class PiperNarrator implements NarratorLike {
     this.ev.onSentence(this.index);
 
     const started = performance.now();
-    const slow = setTimeout(() => this.ev.onBuffering?.(true, 'Preparing voice…'), 300);
-    let clip: Clip | null;
-    try {
-      await engine.load(this.voiceId!, (l, t) =>
-        this.ev.onBuffering?.(true, t > 0 && l < t ? `Loading voice… ${Math.round((l / t) * 100)}%` : 'Preparing voice…'),
-      );
-      clip = await this.getClip(this.index);
-    } catch (e) {
-      clearTimeout(slow);
-      this.ev.onBuffering?.(false);
-      if (token !== this.token) return;
-      this.playing = false;
-      this.ev.onState(false);
-      this.ev.onError(`The built-in voice could not start: ${(e as Error).message}`);
-      return;
+    let label = 'Preparing voice…';
+    let loadingPct = '';
+    const tickBusy = () => {
+      const secs = Math.round((performance.now() - started) / 1000);
+      this.ev.onBuffering?.(true, loadingPct || (secs >= 3 ? `${label} ${secs} s` : label));
+    };
+    const slow = setTimeout(() => tickBusy(), 300);
+    const ticker = setInterval(tickBusy, 1000);
+    let clip: Clip | null = null;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await engine.load(this.voiceId!, (l, t) => {
+          loadingPct = t > 0 && l < t ? `Loading voice… ${Math.round((l / t) * 100)}%` : '';
+          label = 'Getting the voice ready…';
+          tickBusy();
+        });
+        loadingPct = '';
+        label = this.index > 0 ? 'Preparing next sentence…' : 'Preparing voice…';
+        clip = await this.getClip(this.index, true);
+        break;
+      } catch (e) {
+        if (token !== this.token) { clearTimeout(slow); clearInterval(ticker); return; }
+        const msg = (e as Error).message;
+        if (msg === 'cancelled' && attempt < 5) continue; // queue was reset; ask again
+        if (attempt === 0) {
+          // The voice engine stalled or crashed: restart it once (it will
+          // try another way of running the voice) before giving up.
+          label = 'Restarting voice…';
+          this.dropClips();
+          engine.reset();
+          continue;
+        }
+        clearTimeout(slow);
+        clearInterval(ticker);
+        this.ev.onBuffering?.(false);
+        this.playing = false;
+        this.ev.onState(false);
+        this.ev.onError(`The built-in voice could not continue (${msg}). Try again, or choose a Light voice in ⚙ Settings.`);
+        return;
+      }
     }
     clearTimeout(slow);
+    clearInterval(ticker);
     if (token !== this.token || !this.playing) return;
     this.ev.onBuffering?.(false);
     // Waiting between sentences means synthesis is slower than playback.
@@ -191,7 +218,8 @@ export class PiperNarrator implements NarratorLike {
 
   /** Prepare the next few sentences while this one plays, and forget old ones. */
   private prefetch() {
-    for (let k = 1; k <= 3; k++) if (this.index + k < this.count) this.getClip(this.index + k).catch(() => {});
+    // Prepared strictly in order, two sentences ahead.
+    for (let k = 1; k <= 2; k++) if (this.index + k < this.count) this.getClip(this.index + k).catch(() => {});
     for (const i of [...this.clips.keys()]) {
       if (i < this.index - 1 || i > this.index + 6) {
         this.clips.delete(i);
@@ -202,7 +230,7 @@ export class PiperNarrator implements NarratorLike {
     }
   }
 
-  private getClip(i: number): Promise<Clip | null> {
+  private getClip(i: number, urgent = false): Promise<Clip | null> {
     const have = this.clips.get(i);
     if (have) return have;
     const s = this.model.sentences[i];
@@ -212,7 +240,7 @@ export class PiperNarrator implements NarratorLike {
     else {
       const voice = this.voiceId;
       const lead = s.text.indexOf(text.slice(0, Math.min(8, text.length)));
-      p = engine.synth(text).then((r) => {
+      p = engine.synth(text, urgent).then((r) => {
         if (voice !== this.voiceId) return null;
         const url = URL.createObjectURL(pcmToWav(r.pcm, r.sampleRate));
         this.urls.set(i, url);

@@ -35,7 +35,7 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 | 2 | Reader with read-aloud, sentence & word highlighting, voices, speed | ✅ |
 | 3 | Highlights, comments, notes panel, Markdown export | ⏳ |
 | 4 | Bionic reading mode | ⏳ |
-| 5 | Installable app, works offline | ⏳ |
+| 5 | Installable app, works offline | 🟡 started (offline + install basics) |
 | 6 | Polish, backup/restore | ⏳ |
 
 ---

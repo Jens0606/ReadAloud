@@ -21,3 +21,16 @@ async function route() {
 window.addEventListener('hashchange', route);
 loadSettings().then(route);
 requestPersistence();
+
+// Service worker: offline support, and the headers that let the voice engine
+// use all processor cores. The first time it takes control, reload once so
+// the page runs with those headers.
+if ('serviceWorker' in navigator && location.hostname !== '') {
+  const base = import.meta.env.BASE_URL;
+  navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch((e) => console.warn('SW', e));
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    let reloaded = false;
+    try { reloaded = sessionStorage.getItem('ra-sw-reload') === '1'; sessionStorage.setItem('ra-sw-reload', '1'); } catch { /* ignore */ }
+    if (!self.crossOriginIsolated && !reloaded) location.reload();
+  });
+}

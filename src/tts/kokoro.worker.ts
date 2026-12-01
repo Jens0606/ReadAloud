@@ -54,40 +54,47 @@ async function cachedBlob(url: string, onProgress?: (l: number, t: number) => vo
 }
 
 interface LoadMsg {
-  /** q8 model, runs on the processor (WASM) */
+  /** model file for the chosen backend */
   model: string;
-  /** full-precision model for the graphics chip (WebGPU) */
-  modelGpu: string;
   voice: string;
   ortBase: string;
   backend: 'webgpu' | 'wasm';
 }
 
-async function createSession(m: LoadMsg, which: 'webgpu' | 'wasm', progress: (p: string) => (l: number, t: number) => void) {
-  const url = which === 'webgpu' ? m.modelGpu : m.model;
-  if (session && modelUrl === url) return;
-  if (which === 'webgpu') {
-    ort = (await import('onnxruntime-web/webgpu')) as unknown as Ort;
+let ortWebgpu: Ort | null = null;
+let ortWasm: Ort | null = null;
+
+async function createSession(m: LoadMsg, progress: (p: string) => (l: number, t: number) => void) {
+  if (session && modelUrl === m.model && backend === m.backend) return;
+  await session?.release().catch(() => {});
+  session = null;
+  if (m.backend === 'webgpu') {
+    ortWebgpu ??= (await import('onnxruntime-web/webgpu')) as unknown as Ort;
+    ort = ortWebgpu;
     const wasm = await cachedBlob(m.ortBase + 'ort-wasm-simd-threaded.jsep.wasm', progress('engine-ort'));
     ort.env.wasm.wasmPaths = { mjs: m.ortBase + 'ort-wasm-simd-threaded.jsep.mjs', wasm: URL.createObjectURL(wasm) } as any;
   } else {
-    ort = (await import('onnxruntime-web/wasm')) as unknown as Ort;
+    ortWasm ??= (await import('onnxruntime-web/wasm')) as unknown as Ort;
+    ort = ortWasm;
     const wasm = await cachedBlob(m.ortBase + 'ort-wasm-simd-threaded.wasm', progress('engine-ort'));
     ort.env.wasm.wasmPaths = { mjs: m.ortBase + 'ort-wasm-simd-threaded.mjs', wasm: URL.createObjectURL(wasm) } as any;
   }
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
-  const model = await cachedBlob(url, progress('model'));
+  // Use several processor cores when the browser allows it (cross-origin isolation).
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+  const model = await cachedBlob(m.model, progress('model'));
   post({ type: 'progress', part: 'starting', loaded: 1, total: 1 });
   session = await ort.InferenceSession.create(new Uint8Array(await model.arrayBuffer()), {
-    executionProviders: [which],
+    executionProviders: [m.backend],
     graphOptimizationLevel: 'all',
   });
   // Different exports name their inputs/outputs differently.
   idsName = session.inputNames.find((n) => n !== 'style' && n !== 'speed') ?? 'input_ids';
   waveName = session.outputNames.find((n) => n !== 'durations') ?? 'waveform';
-  modelUrl = url;
-  backend = which;
+  modelUrl = m.model;
+  backend = m.backend;
 }
+
+const BENCH = 'Interest rates moved sharply during the quarter, and treasurers reviewed their plans.';
 
 async function load(m: LoadMsg) {
   const progress = (part: string) => (loaded: number, total: number) => post({ type: 'progress', part, loaded, total });
@@ -95,29 +102,16 @@ async function load(m: LoadMsg) {
     const blob = await cachedBlob(m.voice, progress('voice'));
     styles.set(m.voice, new Float32Array(await blob.arrayBuffer()));
   }
-  let which = m.backend;
-  for (;;) {
-    try {
-      await createSession(m, which, progress);
-      // Warm up, and check the graphics chip produced real audio.
-      const w = await synth('Ready to read.', m.voice);
-      let peak = 0;
-      for (const x of w.pcm) if (Number.isFinite(x)) peak = Math.max(peak, Math.abs(x)); else { peak = 0; break; }
-      if (peak < 0.01) throw new Error('The voice produced silence');
-      post({ type: 'backend', backend, rtf: w.ms / 1000 / (w.pcm.length / SAMPLE_RATE) });
-      return;
-    } catch (e) {
-      if (which === 'webgpu') {
-        // Graphics chip not usable: fall back to the processor.
-        session = null;
-        modelUrl = '';
-        which = 'wasm';
-        post({ type: 'notice', message: `Graphics acceleration unavailable (${(e as Error).message}); using the processor.` });
-        continue;
-      }
-      throw e;
-    }
-  }
+  await createSession(m, progress);
+  // Warm up (first run compiles things), then measure a typical sentence.
+  const warm = await synth('Ready.', m.voice);
+  let peak = 0;
+  for (const x of warm.pcm) if (Number.isFinite(x)) peak = Math.max(peak, Math.abs(x)); else { peak = 0; break; }
+  if (peak < 0.01) throw new Error('The voice produced silence');
+  post({ type: 'progress', part: 'starting', loaded: 1, total: 1 });
+  const b = await synth(BENCH, m.voice);
+  const rtf = b.ms / 1000 / (b.pcm.length / SAMPLE_RATE);
+  return { backend, rtf, threads: ort.env.wasm.numThreads ?? 1 };
 }
 
 function tokenize(phonemes: string): number[] {
@@ -176,11 +170,12 @@ self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
   try {
     if (m.type === 'load') {
-      await load(m);
-      post({ type: 'loaded', id: m.id });
+      const r = await load(m);
+      post({ type: 'loaded', id: m.id, ...r });
     } else if (m.type === 'synth') {
       if (!session) throw new Error('Voice not loaded');
       if (!styles.has(m.voice)) throw new Error('Voice not loaded');
+      if (m.hang) return; // test hook: simulate a stuck engine
       const r = await synth(m.text, m.voice);
       post({ type: 'audio', id: m.id, ...r }, [r.pcm.buffer]);
     }

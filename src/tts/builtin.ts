@@ -1,5 +1,5 @@
-// Main-thread side of the built-in (Piper) voice: voice catalogue, download
-// status and a small promise wrapper around the worker.
+// Main-thread side of the built-in voices: voice catalogue, download status,
+// choosing the fastest way to run them, and a queue in front of the workers.
 
 export interface BuiltinVoice {
   id: string;
@@ -46,8 +46,37 @@ export function hasWebGPU(): Promise<boolean> {
   }
   return gpu;
 }
-let gpuFailed = false;
-const kokoroModelUrl = async () => ((await hasWebGPU()) && !gpuFailed ? kokoroGpuUrl() : kokoroCpuUrl());
+export type Backend = 'webgpu' | 'wasm';
+const PREF_KEY = 'readaloud.kokoroBackend';
+const BAD_KEY = 'readaloud.kokoroBad';
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* ignore */ } },
+};
+
+/** Processor speed is only competitive when the page may use several cores. */
+const multiCore = () => self.crossOriginIsolated && (navigator.hardwareConcurrency || 1) >= 4;
+
+/**
+ * Order in which to try running the natural voices. The one measured
+ * fastest on this device comes first; otherwise many processor cores, then
+ * the graphics chip.
+ */
+export async function backendOrder(): Promise<Backend[]> {
+  const bad = store.get(BAD_KEY);
+  const all: Backend[] = [];
+  const gpuOk = await hasWebGPU();
+  const pref = store.get(PREF_KEY) as Backend | null;
+  if (pref) all.push(pref);
+  if (multiCore()) all.push('wasm');
+  if (gpuOk) all.push('webgpu');
+  all.push('wasm');
+  const order = [...new Set(all)].filter((b) => b !== bad && (b !== 'webgpu' || gpuOk));
+  return order.length ? order : ['wasm'];
+}
+
+const modelUrl = (b: Backend) => (b === 'webgpu' ? kokoroGpuUrl() : kokoroCpuUrl());
+const kokoroModelUrl = async () => modelUrl((await backendOrder())[0]);
 const kokoroVoiceUrl = (v: BuiltinVoice) => voicesBase() + `kokoro/${v.style}.bin`;
 
 let catalogue: Promise<BuiltinVoice[]> | null = null;
@@ -88,7 +117,10 @@ export async function findVoice(id: string | null): Promise<BuiltinVoice | null>
 export async function isInstalled(id: string): Promise<boolean> {
   const v = await findVoice(id);
   if (!v) return false;
-  if (v.family === 'kokoro') return (await cached(await kokoroModelUrl())) && (await cached(kokoroVoiceUrl(v)));
+  if (v.family === 'kokoro') {
+    const anyModel = (await cached(kokoroCpuUrl())) || (await cached(kokoroGpuUrl()));
+    return anyModel && (await cached(kokoroVoiceUrl(v)));
+  }
   return cached(voicesBase() + id + '.onnx');
 }
 
@@ -96,8 +128,9 @@ export async function isInstalled(id: string): Promise<boolean> {
 export async function downloadSize(v: BuiltinVoice): Promise<number> {
   if (await isInstalled(v.id)) return 0;
   if (v.family === 'kokoro') {
+    if ((await cached(kokoroCpuUrl())) || (await cached(kokoroGpuUrl()))) return v.bytes;
     const url = await kokoroModelUrl();
-    return v.bytes + ((await cached(url)) ? 0 : url === kokoroGpuUrl() ? KOKORO_GPU_BYTES : KOKORO_BYTES);
+    return v.bytes + (url === kokoroGpuUrl() ? KOKORO_GPU_BYTES : KOKORO_BYTES);
   }
   const engineReady = (await cached(ttsBase() + 'piper_phonemize.data')) && (await cached(ttsBase() + 'ort-wasm-simd-threaded.wasm'));
   return v.bytes + (engineReady ? 0 : ENGINE_BYTES);
@@ -133,54 +166,84 @@ export interface SynthResult {
   ms: number;
 }
 
-type Pending = { resolve: (v: any) => void; reject: (e: Error) => void };
 
-/** Runs the built-in voices in background workers (one per voice family). */
+type Family = 'kokoro' | 'piper';
+interface Call { resolve: (v: any) => void; reject: (e: Error) => void; family: Family; idleMs: number }
+interface Job { text: string; resolve: (r: SynthResult) => void; reject: (e: Error) => void }
+
+/**
+ * Runs the built-in voices in background workers. Sentences are synthesised
+ * strictly one at a time (graphics engines can stall when given several jobs
+ * at once), the sentence needed now jumps the queue, and a worker that stops
+ * responding is restarted.
+ */
 class VoiceEngine {
-  private workers = new Map<string, Worker>();
-  private pending = new Map<number, Pending>();
+  private workers = new Map<Family, Worker>();
+  private lastActivity = new Map<Family, number>();
+  private pending = new Map<number, Call>();
   private seq = 0;
   private loading: Promise<void> | null = null;
   private loadingVoice: string | null = null;
   private voice: BuiltinVoice | null = null;
   loadedVoice: string | null = null;
+  /** 'webgpu' (graphics chip) or 'wasm' (processor) for the natural voices. */
+  backend: Backend | null = null;
+  /** seconds of computing per second of speech (lower is faster) */
+  rtf: number | null = null;
+  /** threads used on the processor */
+  threads = 1;
   private progressCb: ((loaded: number, total: number, part: string) => void) | null = null;
   private parts = new Map<string, [number, number]>();
+  private queue: Job[] = [];
+  private busy = false;
+  private watchdog: ReturnType<typeof setInterval> | null = null;
 
-  private worker(family: 'kokoro' | 'piper'): Worker {
+  private worker(family: Family): Worker {
     let w = this.workers.get(family);
     if (!w) {
       w = family === 'kokoro'
         ? new Worker(new URL('./kokoro.worker.ts', import.meta.url), { type: 'module' })
         : new Worker(ttsBase() + 'piper-worker.js');
-      w.onmessage = (e) => this.onMessage(e.data);
-      w.onerror = (e) => {
-        const err = new Error(e.message || 'Voice engine crashed');
-        this.pending.forEach((p) => p.reject(err));
-        this.pending.clear();
-        this.reset();
+      w.onmessage = (e) => {
+        this.lastActivity.set(family, Date.now());
+        this.onMessage(e.data);
       };
+      w.onerror = (e) => this.killWorker(family, new Error(e.message || 'Voice engine crashed'));
       this.workers.set(family, w);
+      this.lastActivity.set(family, Date.now());
     }
+    if (!this.watchdog) this.watchdog = setInterval(() => this.checkStalled(), 2000);
     return w;
   }
 
-  /** 'webgpu' (graphics chip) or 'wasm' (processor) for the natural voices. */
-  backend: 'webgpu' | 'wasm' | null = null;
-  /** seconds of computing per second of speech (lower is faster) */
-  rtf: number | null = null;
+  /** A worker that has been silent too long while we wait for it is restarted. */
+  private checkStalled() {
+    const now = Date.now();
+    for (const [, call] of this.pending) {
+      const last = this.lastActivity.get(call.family) ?? now;
+      if (now - last > call.idleMs) {
+        this.killWorker(call.family, new Error('timeout'));
+        return;
+      }
+    }
+  }
+
+  private killWorker(family: Family, err: Error) {
+    this.workers.get(family)?.terminate();
+    this.workers.delete(family);
+    for (const [id, call] of [...this.pending]) {
+      if (call.family === family) {
+        this.pending.delete(id);
+        call.reject(err);
+      }
+    }
+    if (this.voice?.family === family) {
+      this.loadedVoice = null;
+      this.loading = null;
+    }
+  }
 
   private onMessage(m: any) {
-    if (m.type === 'backend') {
-      this.backend = m.backend;
-      this.rtf = m.rtf;
-      if (m.backend === 'wasm') gpuFailed = true;
-      return;
-    }
-    if (m.type === 'notice') {
-      console.warn('[voice]', m.message);
-      return;
-    }
     if (m.type === 'progress') {
       this.parts.set(m.part, [m.loaded, m.total]);
       let l = 0, t = 0;
@@ -195,55 +258,140 @@ class VoiceEngine {
     else p.resolve(m);
   }
 
-  private call<T>(family: 'kokoro' | 'piper', msg: Record<string, unknown>): Promise<T> {
+  private call<T>(family: Family, msg: Record<string, unknown>, idleMs: number): Promise<T> {
     const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve, reject, family, idleMs });
+      this.lastActivity.set(family, Date.now());
       this.worker(family).postMessage({ ...msg, id });
     });
   }
 
-  private async loadMessage(v: BuiltinVoice): Promise<Record<string, unknown>> {
-    return v.family === 'kokoro'
-      ? {
-          type: 'load',
-          model: kokoroCpuUrl(),
-          modelGpu: kokoroGpuUrl(),
-          backend: (await hasWebGPU()) && !gpuFailed ? 'webgpu' : 'wasm',
-          voice: kokoroVoiceUrl(v),
-          ortBase: ttsBase(),
-        }
-      : { type: 'load', voiceId: v.id, voicesBase: voicesBase() };
+  private kokoroLoad(v: BuiltinVoice, backend: Backend) {
+    return {
+      type: 'load',
+      model: modelUrl(backend),
+      backend,
+      voice: kokoroVoiceUrl(v),
+      ortBase: ttsBase(),
+    };
   }
 
-  /** Downloads (first time) and prepares a voice. */
+  /** Downloads (first time) and prepares a voice, picking the fastest way to run it. */
   async load(voiceId: string, onProgress?: (loaded: number, total: number, part: string) => void): Promise<void> {
     if (this.loadedVoice === voiceId) return;
     if (this.loading && this.loadingVoice === voiceId) {
       if (onProgress) this.progressCb = onProgress;
       return this.loading;
     }
-    const v = await findVoice(voiceId);
-    if (!v) throw new Error('This voice is no longer available');
     this.progressCb = onProgress ?? null;
     this.parts.clear();
     this.loadingVoice = voiceId;
-    this.loading = this.loadMessage(v)
-      .then((msg) => this.call<void>(v.family, msg))
-      .then(() => { this.loadedVoice = voiceId; this.voice = v; })
-      .finally(() => { this.loading = null; this.loadingVoice = null; this.progressCb = null; });
+    this.loading = this.doLoad(voiceId).finally(() => {
+      this.loading = null;
+      this.loadingVoice = null;
+      this.progressCb = null;
+    });
     return this.loading;
   }
 
-  synth(text: string): Promise<SynthResult> {
+  private async doLoad(voiceId: string) {
+    const v = await findVoice(voiceId);
+    if (!v) throw new Error('This voice is no longer available');
+    this.clearQueue();
+    if (v.family === 'piper') {
+      await this.call('piper', { type: 'load', voiceId: v.id, voicesBase: voicesBase() }, 120_000);
+      this.voice = v;
+      this.loadedVoice = voiceId;
+      this.backend = null;
+      return;
+    }
+    // Natural voices: try the preferred way of running them; if it is not
+    // fast enough, measure the alternative and keep the faster one.
+    const order = await backendOrder();
+    let best: { backend: Backend; rtf: number; threads: number } | null = null;
+    let current: Backend | null = null;
+    let lastErr: Error | null = null;
+    for (const b of order) {
+      try {
+        const r = await this.call<{ backend: Backend; rtf: number; threads: number }>('kokoro', this.kokoroLoad(v, b), 120_000);
+        current = b;
+        if (!best || r.rtf < best.rtf) best = r;
+        if (r.rtf <= 0.75) break; // fast enough for smooth reading
+      } catch (e) {
+        lastErr = e as Error;
+        this.killWorker('kokoro', lastErr);
+        current = null;
+      }
+    }
+    if (!best) throw lastErr ?? new Error('The voice could not start');
+    if (current !== best.backend) {
+      await this.call('kokoro', this.kokoroLoad(v, best.backend), 120_000);
+    }
+    store.set(PREF_KEY, best.backend);
+    this.backend = best.backend;
+    this.rtf = best.rtf;
+    this.threads = best.threads;
+    this.voice = v;
+    this.loadedVoice = voiceId;
+  }
+
+  /** Synthesise a sentence. Urgent requests (needed right now) go first. */
+  synth(text: string, urgent = false): Promise<SynthResult> {
+    return new Promise((resolve, reject) => {
+      const job = { text, resolve, reject };
+      if (urgent) this.queue.unshift(job);
+      else this.queue.push(job);
+      this.pump();
+    });
+  }
+
+  /** Drop sentences that were queued but not started (e.g. after skipping). */
+  clearQueue() {
+    const q = this.queue;
+    this.queue = [];
+    q.forEach((j) => j.reject(new Error('cancelled')));
+  }
+
+  private pump() {
+    if (this.busy || this.queue.length === 0) return;
     const v = this.voice;
-    if (!v) return Promise.reject(new Error('Voice not loaded'));
-    return this.call<SynthResult>(v.family, { type: 'synth', text, voice: v.family === 'kokoro' ? kokoroVoiceUrl(v) : undefined });
+    if (!v || !this.loadedVoice) {
+      this.clearQueue();
+      return;
+    }
+    const job = this.queue.shift()!;
+    this.busy = true;
+    const voice = v.family === 'kokoro' ? kokoroVoiceUrl(v) : undefined;
+    // Allow generously for the measured speed; a sentence taking far longer
+    // than that means the engine is stuck.
+    const expected = (this.rtf ?? 1) * (job.text.length / 14) * 1000;
+    const idleMs = Math.max(25_000, 10_000 + 3 * expected);
+    let hang = false;
+    try { hang = localStorage.getItem('readaloud.debugHang') === '1' && (localStorage.setItem('readaloud.debugHang', '0'), true); } catch { /* ignore */ }
+    this.call<SynthResult>(v.family, { type: 'synth', text: job.text, voice, hang }, idleMs)
+      .then(job.resolve, (e: Error) => {
+        // A sentence that never finishes means this way of running the voice
+        // does not work here: avoid it next time.
+        if (e.message === 'timeout' && v.family === 'kokoro' && this.backend) {
+          store.set(BAD_KEY, this.backend);
+          store.set(PREF_KEY, null);
+        }
+        job.reject(e);
+      })
+      .finally(() => {
+        this.busy = false;
+        this.pump();
+      });
   }
 
   reset() {
+    this.clearQueue();
     this.workers.forEach((w) => w.terminate());
     this.workers.clear();
+    this.pending.forEach((c) => c.reject(new Error('cancelled')));
+    this.pending.clear();
+    this.busy = false;
     this.loadedVoice = null;
     this.voice = null;
     this.loading = null;

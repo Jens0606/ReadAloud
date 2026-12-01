@@ -355,7 +355,12 @@ class ReaderView implements ReaderControls {
   private showBuffering(busy: boolean, message?: string) {
     this.playBtn.classList.toggle('busy', busy);
     if (busy && message) {
-      this.status.replaceChildren(h('strong', {}, message), h('span', {}, 'This only takes long the first time.'));
+      const sub = /next sentence/.test(message)
+        ? 'The voice is being created on this tablet.'
+        : /Restarting/.test(message)
+          ? 'Trying a faster way to run the voice.'
+          : 'This takes longest the first time.';
+      this.status.replaceChildren(h('strong', {}, message), h('span', {}, sub));
     } else this.updateStatus();
   }
 
