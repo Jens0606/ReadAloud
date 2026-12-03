@@ -41,12 +41,13 @@ class WebPreparer extends EventTarget {
   /** recent speed: milliseconds of work per character */
   private msPerChar: number | null = null;
 
-  async init() {
-    if (this.loaded) return;
-    this.loaded = true;
-    this.queue = await getSetting<string[]>(QUEUE_KEY, []);
-    this.paused = new Set(await getSetting<string[]>(PAUSED_KEY, []));
-    this.pump();
+  async init(startWorking = true) {
+    if (!this.loaded) {
+      this.loaded = true;
+      this.queue = await getSetting<string[]>(QUEUE_KEY, []);
+      this.paused = new Set(await getSetting<string[]>(PAUSED_KEY, []));
+    }
+    if (startWorking) this.pump();
   }
 
   private save() {
@@ -109,7 +110,7 @@ class WebPreparer extends EventTarget {
 
   /** Jobs waiting in this (web) queue, with whether each is paused. */
   async queued(): Promise<{ docId: string; paused: boolean }[]> {
-    await this.init();
+    await this.init(false);
     return this.queue.map((d) => ({ docId: d, paused: this.paused.has(d) }));
   }
 

@@ -38,18 +38,28 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 
 ---
 
-## Build stages
+## What it does
 
-| Stage | What it adds | Status |
-|---|---|---|
-| 1 | Upload PDFs, text extraction (with OCR for scanned pages), library | ✅ |
-| 2 | Reader with read-aloud, sentence & word highlighting, voices, speed | ✅ |
-| 3 | Highlights, comments, notes panel, Markdown export | ⏳ |
-| 4 | Bionic reading mode | ⏳ |
-| 5 | Installable app, works offline | 🟡 started (offline + install basics) |
-| 6 | Polish, backup/restore | ⏳ |
+| | |
+|---|---|
+| **Real PDF pages** | Documents open looking like the original PDF (cover, pictures, layout). A text-only view is one tap away. |
+| **Read aloud** | The sentence and word being read are marked on the page; the page follows along. Speed 0.5×–3×. |
+| **Voices** | The tablet's own voices (instant), or ReadAloud's natural voices such as *Emma*. |
+| **Audio prepared in advance** | A document's audio is made in the background and stored, so it plays instantly next time. In the Android app this keeps running with the screen off. |
+| **Highlights and notes** | Tap a sentence, select words, or drag with the S Pen; five colours; add notes. Reading aloud never stops while you do. |
+| **Export** | Save a copy of the PDF **with your highlights and notes in it**, or your notes as a text file. |
+| **Scanned PDFs** | Text is recognised on the device (OCR). |
+| **Private and offline** | Documents, audio, highlights and settings stay on the device. |
 
----
+### Preparing audio without overworking the tablet (Android app)
+
+Open ⚙ (in the library or while reading) → **Preparing audio in the background**:
+
+* **Gentle / Balanced / Fast** – how much of the tablet's power is used.
+* **Only while charging** – optional.
+* ReadAloud slows down or pauses **by itself** when the tablet gets warm or the battery is low, and continues when it has cooled or is plugged in.
+* Every sentence is saved the moment it is made. If the app is closed, or anything goes wrong, preparation carries on where it stopped; nothing starts again from the beginning.
+* While it works there is a notification with the progress and a **Pause** button.
 
 ## For developers
 
@@ -60,4 +70,12 @@ npm test         # unit tests
 npm run build    # production build in dist/
 ```
 
-Built with Vite + TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) for text extraction, [Tesseract.js](https://tesseract.projectnaptha.com/) for OCR and [idb](https://github.com/jakearchibald/idb) for storage. Pushing to `main` deploys to GitHub Pages via `.github/workflows/deploy.yml`.
+Built with Vite + TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) (pages and text), [Tesseract.js](https://tesseract.projectnaptha.com/) (OCR), [pdf-lib](https://pdf-lib.js.org/) (export with highlights) and [idb](https://github.com/jakearchibald/idb) (storage). The Android app is the same web app in [Capacitor](https://capacitorjs.com/), plus native code in `android/app/src/main/java`:
+
+* `prep/PrepCore` – the preparation engine (plain Java, unit tested): job queue on disk, reader-first ordering, effort and heat/battery rules, crash recovery.
+* `prep/KokoroEngine` – the natural voice model on ONNX Runtime; `prep/ClipStore` – crash-safe audio files; `OpusEncoder` – compression.
+* `PrepService` – the foreground service; `PrepPlugin` / `FilesPlugin` – bridges to the web layer.
+
+Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause).
+
+Pushing to `main` deploys the website (`deploy.yml`) and builds the app (`android.yml`).

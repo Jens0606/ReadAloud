@@ -13,6 +13,8 @@ export interface DocMeta {
   /** Number of pages whose text came from OCR. */
   ocrPages: number;
   charCount: number;
+  /** Small picture of the first page, shown in the library. */
+  cover?: Blob;
 }
 
 export interface PageText {

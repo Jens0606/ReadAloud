@@ -57,8 +57,8 @@ async function renderPrep(el: HTMLElement, docId: string, st?: PrepStatus) {
       action = btn('Pause', () => preparer.pause(docId));
       break;
     case 'needs-voice':
-      text = 'Audio not prepared yet';
-      action = btn('Prepare audio', choose, true);
+      text = s.done > 0 ? `Audio ${pct}% prepared · the voice needs to be downloaded to continue` : 'Audio not prepared yet';
+      action = btn(s.done > 0 ? 'Download voice' : 'Prepare audio', choose, true);
       break;
     case 'error':
       text = `Audio paused: ${s.message ?? 'error'}`;
@@ -81,6 +81,7 @@ export async function renderLibrary(root: HTMLElement) {
 
   const prepBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Audio preparation settings', title: 'Audio preparation' }, icon('settings'));
   prepBtn.onclick = () => openPrepSettings();
+  const coverUrls: string[] = [];
   const grid = h('div', { class: 'grid', role: 'list' });
   const status = h('div', { class: 'import-status', hidden: true, role: 'status', 'aria-live': 'polite' });
 
@@ -102,6 +103,7 @@ export async function renderLibrary(root: HTMLElement) {
   async function refresh() {
     const docs = await listDocs();
     grid.replaceChildren();
+    coverUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
     activeGrid = grid;
     if (docs.length === 0) {
       grid.append(
@@ -114,6 +116,16 @@ export async function renderLibrary(root: HTMLElement) {
       return;
     }
     for (const d of docs) grid.append(card(d));
+  }
+
+  /** The first page as a small picture (or the title's first letter for older documents). */
+  function coverOf(d: DocMeta): HTMLElement {
+    if (d.cover instanceof Blob) {
+      const url = URL.createObjectURL(d.cover);
+      coverUrls.push(url);
+      return h('div', { class: 'card-cover has-image', 'aria-hidden': 'true' }, h('img', { src: url, alt: '', loading: 'lazy' }));
+    }
+    return h('div', { class: 'card-cover', 'aria-hidden': 'true' }, d.title.slice(0, 1).toUpperCase());
   }
 
   function card(d: DocMeta): HTMLElement {
@@ -137,7 +149,7 @@ export async function renderLibrary(root: HTMLElement) {
       onclick: open,
       onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter') open(); },
     },
-      h('div', { class: 'card-cover', 'aria-hidden': 'true' }, d.title.slice(0, 1).toUpperCase()),
+      coverOf(d),
       h('div', { class: 'card-body' },
         h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, d.title), moreBtn),
         h('div', { class: 'card-meta' },

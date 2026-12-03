@@ -40,6 +40,7 @@ export async function importPdf(
     position: 0,
     ocrPages: res.ocrPages,
     charCount,
+    cover: res.cover ?? undefined,
   };
   await saveNewDoc(meta, new Blob([data], { type: 'application/pdf' }), { id, pages: res.pages, geom: GEOMETRY_VERSION });
   return { kind: charCount === 0 ? 'empty' : 'added', meta };
@@ -55,7 +56,7 @@ export async function reextract(
   if (!meta || !file) throw new Error('Document not found');
   const res = await extractPdf(await file.blob.arrayBuffer(), onProgress, onOcrNeeded);
   const charCount = res.pages.reduce((n, p) => n + p.paragraphs.reduce((m, s) => m + s.length, 0), 0);
-  const updated: DocMeta = { ...meta, pageCount: res.pageCount, ocrPages: res.ocrPages, charCount };
+  const updated: DocMeta = { ...meta, pageCount: res.pageCount, ocrPages: res.ocrPages, charCount, cover: res.cover ?? meta.cover };
   const d = await db();
   const tx = d.transaction(['docs', 'texts'], 'readwrite');
   await Promise.all([

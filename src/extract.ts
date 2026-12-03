@@ -49,6 +49,29 @@ export interface ExtractResult {
   pageCount: number;
   pages: PageText[];
   ocrPages: number;
+  cover: Blob | null;
+}
+
+/** A small picture of the first page for the library. */
+async function renderCover(pdf: PDFDocumentProxy): Promise<Blob | null> {
+  try {
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: 360 / base.width });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(Math.min(viewport.height, viewport.width * 1.6));
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    page.cleanup();
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.82));
+    canvas.width = canvas.height = 0;
+    return blob;
+  } catch {
+    return null;
+  }
 }
 
 const IMAGE_OPS = new Set<number>([
@@ -196,7 +219,7 @@ export async function extractPdf(
       }
     }
 
-    return { title, pageCount: total, pages, ocrPages: needOcr.length };
+    return { title, pageCount: total, pages, ocrPages: needOcr.length, cover: await renderCover(pdf) };
   } finally {
     await pdf.destroy();
   }
