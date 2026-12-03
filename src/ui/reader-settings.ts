@@ -5,6 +5,7 @@ import type { PiperNarrator } from '../tts/piper-narrator';
 import { builtinVoiceList } from './voice-setup';
 import * as builtinModule from '../tts/builtin';
 import { isApp } from '../platform';
+import { prepSettingsSection } from './prep-settings';
 import { nativeVoiceLabel, nativeVoices, openVoiceInstall, type NativeNarrator } from '../tts/native-narrator';
 
 /** What the settings sheet can control in the reader. */
@@ -111,18 +112,13 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
   const { engine } = builtinModule;
   if (engine.backend && engine.rtf !== null) {
     const fast = engine.rtf < 0.8;
-    const where = engine.backend === 'webgpu' ? 'graphics chip'
-      : `processor (${engine.threads} core${engine.threads === 1 ? '' : 's'}${engine.backend === 'native' ? ', native' : ''})`;
+    const where = engine.backend === 'webgpu' ? 'graphics chip' : `processor (${engine.threads} core${engine.threads === 1 ? '' : 's'})`;
     builtinSection.append(h('p', { class: fast ? 'hint' : 'warn' },
       `Natural voices are running on this tablet’s ${where}, `
       + `${fast ? 'fast enough for smooth reading' : 'which is slower than real time, so there may be pauses between sentences. Light voices are smoother on this tablet'}`
       + ` (speed score ${(1 / engine.rtf).toFixed(1)}×).`));
   }
   builtinSection.append(h('p', { class: 'hint' }, 'Each voice is downloaded once and stored on this tablet.'));
-  const auto = h('input', { type: 'checkbox', class: 'switch', checked: settings().autoPrepare });
-  auto.onchange = () => updateSettings({ autoPrepare: auto.checked });
-  builtinSection.append(h('label', { class: 'toggle-row' },
-    h('span', {}, 'Prepare the audio of new documents automatically, so they play instantly (runs while ReadAloud is open)'), auto));
 
 
   // ----- Device voice -----
@@ -257,16 +253,18 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
     h('p', { class: 'hint' }, 'Samsung voices may appear in the list but are blocked for Chrome on newer Samsung software. If one fails, ReadAloud automatically falls back to your tablet’s default voice.'),
   );
 
+  const prepSection = prepSettingsSection();
   const deviceParts = isApp ? [] : [voiceSection, trouble, help];
   if (isApp) [voiceSection, trouble, help].forEach((p) => (p.hidden = true));
   const showEngine = () => {
     nativeSection.hidden = !(isApp && settings().engine === 'native');
     const dev = settings().engine === 'device';
     builtinSection.hidden = settings().engine !== 'builtin';
+    prepSection.hidden = settings().engine !== 'builtin';
     deviceParts.forEach((p) => (p.hidden = !dev));
   };
   showEngine();
-  body.append(engineSection, nativeSection, builtinSection, voiceSection, trouble, followSection, help);
+  body.append(engineSection, nativeSection, builtinSection, prepSection, voiceSection, trouble, followSection, help);
   openSheet('Reading settings', body, () => {
     if (speechSupported()) speechSynthesis.removeEventListener('voiceschanged', onVoices);
   });

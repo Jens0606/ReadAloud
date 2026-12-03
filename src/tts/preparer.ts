@@ -7,7 +7,9 @@ import { getDoc, getSetting, getText, preparedSet, putClip, setSetting } from '.
 import { isApp } from '../platform';
 import { settings } from '../settings';
 import { buildModel, speakable } from '../textmodel';
-import { engine, findVoice, isInstalled } from './builtin';
+import { engine, findVoice, isInstalled, isNativeVoice } from './builtin';
+import { nativePrep } from './native-prep';
+import { Prep, type NativeStatus } from './native-plugin';
 import { encodeClip } from './encode';
 
 export interface PrepStatus {
@@ -16,7 +18,8 @@ export interface PrepStatus {
   /** sentences prepared / to prepare */
   done: number;
   total: number;
-  state: 'idle' | 'queued' | 'running' | 'paused' | 'done' | 'needs-voice' | 'error';
+  /** hot / battery / charger: paused by itself, continues automatically */
+  state: 'idle' | 'queued' | 'running' | 'paused' | 'done' | 'needs-voice' | 'error' | 'hot' | 'battery' | 'charger';
   /** estimated seconds left */
   eta: number | null;
   message?: string;
@@ -27,7 +30,7 @@ const PAUSED_KEY = 'prepPaused';
 
 const hasSpeech = (t: string) => /[\p{L}\p{N}]/u.test(speakable(t));
 
-class Preparer extends EventTarget {
+class WebPreparer extends EventTarget {
   private queue: string[] = [];
   private paused = new Set<string>();
   private running: string | null = null;
@@ -102,6 +105,12 @@ class Preparer extends EventTarget {
     this.statuses.delete(docId);
     if (this.running === docId) this.stopRequested = true;
     this.save();
+  }
+
+  /** Jobs waiting in this (web) queue, with whether each is paused. */
+  async queued(): Promise<{ docId: string; paused: boolean }[]> {
+    await this.init();
+    return this.queue.map((d) => ({ docId: d, paused: this.paused.has(d) }));
   }
 
   private async pump() {
@@ -182,10 +191,12 @@ class Preparer extends EventTarget {
       });
       done.add(s.index);
       count++;
+      // A breather between sentences, depending on the chosen effort.
+      const rest = settings().effort === 'gentle' ? 1 : settings().effort === 'balanced' ? 0.15 : 0;
+      await sleep(Math.min(20_000, (performance.now() - t0) * rest));
       const ms = (performance.now() - t0) / Math.max(1, s.text.length);
       this.msPerChar = this.msPerChar === null ? ms : this.msPerChar * 0.9 + ms * 0.1;
       this.emit(status('running'));
-      await sleep(0); // let the page breathe
     }
     this.queue = this.queue.filter((d) => d !== docId);
     this.emit(status('done'));
@@ -217,6 +228,99 @@ function countIn(set: Set<number>, idx: number[]): number {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function fromNative(s: NativeStatus): PrepStatus {
+  const map: Record<string, PrepStatus['state']> = {
+    running: 'running', queued: 'queued', tokens: 'queued', paused: 'paused', voice: 'needs-voice',
+    hot: 'hot', battery: 'battery', charger: 'charger', done: 'done', error: 'error',
+  };
+  return {
+    docId: s.doc, voiceId: 'kokoro-' + s.voice, done: s.done, total: s.total,
+    state: map[s.state] ?? 'idle', eta: s.eta > 0 ? s.eta : null, message: s.message || undefined,
+  };
+}
+
+/**
+ * What the rest of the app uses. In the Android app, natural voices are
+ * prepared by the native background service; everything else (the website,
+ * and the light voices) is prepared here in the web layer.
+ */
+class Preparer extends EventTarget {
+  private web = new WebPreparer();
+  private ready: Promise<void> | null = null;
+
+  constructor() {
+    super();
+    const forward = (s: PrepStatus) => this.dispatchEvent(new CustomEvent('status', { detail: s }));
+    this.web.addEventListener('status', (e) => forward((e as CustomEvent<PrepStatus>).detail));
+    nativePrep.addEventListener('status', (e) => forward(fromNative((e as CustomEvent<NativeStatus>).detail)));
+  }
+
+  private get native(): boolean {
+    return isNativeVoice(settings().builtinVoice);
+  }
+
+  init(): Promise<void> {
+    if (!this.ready) {
+      this.ready = (async () => {
+        if (isApp) {
+          await nativePrep.init().catch((e) => console.warn('[prep] native service unavailable', e));
+          if (this.native) {
+            // Jobs queued by an earlier version of the app move to the service.
+            for (const j of await this.web.queued()) {
+              this.web.forget(j.docId);
+              await nativePrep.ensureJob(j.docId, settings().builtinVoice!, { paused: j.paused }).catch(() => {});
+            }
+            return;
+          }
+        }
+        await this.web.init();
+      })();
+    }
+    return this.ready;
+  }
+
+  async status(docId: string): Promise<PrepStatus> {
+    if (!this.native) return this.web.status(docId);
+    await this.init();
+    const s = nativePrep.statuses.get(docId);
+    if (s) return fromNative(s);
+    const voiceId = settings().builtinVoice;
+    const ok = !!voiceId && (await isInstalled(voiceId));
+    return { docId, voiceId, done: 0, total: 0, state: ok ? 'idle' : 'needs-voice', eta: null };
+  }
+
+  async start(docId: string) {
+    if (!this.native) return this.web.start(docId);
+    await this.init();
+    Prep.requestNotifications().catch(() => {});
+    try {
+      await nativePrep.ensureJob(docId, settings().builtinVoice!, { paused: false });
+      // A job paused earlier is resumed when the user asks to prepare.
+      await Prep.resumeJob({ doc: docId });
+    } catch (e) {
+      this.dispatchEvent(new CustomEvent('status', { detail: {
+        docId, voiceId: settings().builtinVoice, done: 0, total: 0, state: 'error', eta: null, message: (e as Error).message,
+      } satisfies PrepStatus }));
+    }
+  }
+
+  pause(docId: string) {
+    if (this.native) nativePrep.pause(docId);
+    else this.web.pause(docId);
+  }
+
+  /** Forget a document's preparation and delete its prepared audio (text changed, or document deleted). */
+  forget(docId: string) {
+    this.web.forget(docId);
+    if (isApp) nativePrep.remove(docId, true);
+  }
+
+  /** The effort setting changed. */
+  applyEffort() {
+    if (isApp) nativePrep.applyEffort();
+  }
+}
 
 export const preparer = new Preparer();
 

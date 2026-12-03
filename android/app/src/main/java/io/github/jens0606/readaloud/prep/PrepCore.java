@@ -1,0 +1,809 @@
+package io.github.jens0606.readaloud.prep;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Prepares speech for documents in the background, one sentence at a time.
+ *
+ * <ul>
+ *   <li>Jobs and everything prepared so far live on disk, so work continues
+ *       where it stopped after the app is closed, killed or crashes.</li>
+ *   <li>The sentence the reader is listening to (and the ones just after
+ *       it) always comes first.</li>
+ *   <li>How hard the tablet works follows the chosen effort, and is reduced
+ *       or paused automatically when the tablet is warm or the battery is low.</li>
+ * </ul>
+ *
+ * This class has no Android dependencies so it can be unit tested on a PC.
+ */
+public final class PrepCore {
+
+    // ---------- what the core needs from the outside ----------
+
+    public static final class Audio {
+        public final float[] pcm;
+        public final int sampleRate;
+        /** per-token durations as csv, or "" */
+        public final String durations;
+
+        public Audio(float[] pcm, int sampleRate, String durations) {
+            this.pcm = pcm;
+            this.sampleRate = sampleRate;
+            this.durations = durations == null ? "" : durations;
+        }
+    }
+
+    public static final class VoiceMissingException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        public VoiceMissingException(String m) {
+            super(m);
+        }
+    }
+
+    public interface Synth {
+        /** (Re)loads the voice model to run on this many threads. */
+        void load(int threads) throws Exception;
+
+        Audio synth(long[] ids, String voice) throws Exception;
+
+        void close();
+    }
+
+    public static final class Encoded {
+        public final byte[] data;
+        public final String ext;
+
+        public Encoded(byte[] data, String ext) {
+            this.data = data;
+            this.ext = ext;
+        }
+    }
+
+    public interface Encoder {
+        Encoded encode(short[] pcm, int sampleRate) throws Exception;
+    }
+
+    public interface Device {
+        int cores();
+
+        /** Android thermal status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical… */
+        int thermal();
+
+        boolean charging();
+
+        /** 0–100, or -1 if unknown */
+        int battery();
+    }
+
+    public interface Listener {
+        void onStatus(Status s);
+
+        void onClip(String doc, String voice, int index);
+
+        /**
+         * @param working a sentence is being prepared right now
+         * @param waiting paused for a reason that ends by itself (heat, battery, charger)
+         */
+        void onActivity(boolean working, boolean waiting);
+    }
+
+    public enum Effort {
+        GENTLE, BALANCED, FAST;
+
+        public static Effort parse(String s) {
+            if ("gentle".equalsIgnoreCase(s)) return GENTLE;
+            if ("fast".equalsIgnoreCase(s)) return FAST;
+            return BALANCED;
+        }
+    }
+
+    public static final class Status {
+        public String doc;
+        public String voice;
+        public String title;
+        public int done;
+        public int total;
+        /** running, queued, paused, tokens, voice, hot, battery, charger, done, error */
+        public String state;
+        /** seconds, or -1 */
+        public long eta = -1;
+        public String message = "";
+        /** seconds of work per second of speech; 0 if unknown */
+        public double rtf;
+        public int threads;
+    }
+
+    private static final class Job {
+        String doc;
+        String voice;
+        String title = "";
+        int total;
+        String fingerprint = "";
+        boolean paused;
+        int focus;
+        String error = "";
+    }
+
+    private static final class Plan {
+        Job job;
+        int index = -1;
+        int threads;
+        double rest;
+        boolean live;
+        String blocked;
+        boolean wantsTokens;
+        long waitMs = 5000;
+    }
+
+    public static final int THERMAL_MODERATE = 2;
+    public static final int THERMAL_SEVERE = 3;
+    public static final int THERMAL_CRITICAL = 4;
+    private static final long LIVE_MS = 20_000;
+    private static final int LIVE_AHEAD = 40;
+    private static final int LOW_BATTERY = 15;
+
+    private final File root;
+    private final Synth synth;
+    private final Encoder encoder;
+    private final Device device;
+    private final Listener listener;
+    private final LinkedHashMap<String, Job> jobs = new LinkedHashMap<>();
+    private final LinkedHashMap<String, ClipStore> stores = new LinkedHashMap<>();
+    private final Map<String, String> storeInfo = new HashMap<>();
+    private final Map<String, Integer> failures = new HashMap<>();
+
+    private Effort effort = Effort.BALANCED;
+    private boolean onlyCharging;
+    private String liveDoc;
+    private int liveIndex;
+    private long liveAt;
+    private Thread worker;
+    private volatile boolean running;
+    private int loadedThreads;
+    private String currentDoc;
+    private double emaMs;
+    private double rtf;
+    private int encoderFailures;
+    private long lastStatusAt;
+    private boolean lastWorking;
+    private boolean lastWaiting;
+    private boolean activityKnown;
+
+    public PrepCore(File root, Synth synth, Encoder encoder, Device device, Listener listener) {
+        this.root = root;
+        this.synth = synth;
+        this.encoder = encoder;
+        this.device = device;
+        this.listener = listener;
+        loadJobs();
+    }
+
+    // ---------- lifecycle ----------
+
+    public synchronized void start() {
+        if (running) return;
+        running = true;
+        worker = new Thread(this::loop, "readaloud-prep");
+        worker.setPriority(Thread.MIN_PRIORITY + 1);
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    public void shutdown() {
+        Thread t;
+        synchronized (this) {
+            running = false;
+            t = worker;
+            worker = null;
+            notifyAll();
+        }
+        if (t != null) {
+            try {
+                t.join(30_000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        synchronized (this) {
+            for (ClipStore s : stores.values()) s.close();
+            stores.clear();
+            storeInfo.clear();
+        }
+    }
+
+    // ---------- jobs on disk ----------
+
+    private File jobsFile() {
+        return new File(new File(root, "prep"), "jobs.tsv");
+    }
+
+    private File storeDir(String doc, String voice) {
+        return new File(new File(new File(root, "audio"), safe(doc)), safe(voice));
+    }
+
+    private static String safe(String s) {
+        return s.replaceAll("[^A-Za-z0-9_.-]", "_");
+    }
+
+    private static String clean(String s) {
+        return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private void loadJobs() {
+        File f = jobsFile();
+        if (!f.isFile()) return;
+        try {
+            for (String line : new String(ClipStore.readAll(f), StandardCharsets.UTF_8).split("\n")) {
+                String[] p = line.split("\t", -1);
+                if (p.length < 7) continue;
+                Job j = new Job();
+                j.doc = p[0];
+                j.voice = p[1];
+                j.total = Integer.parseInt(p[2]);
+                j.paused = "1".equals(p[3]);
+                j.focus = Integer.parseInt(p[4]);
+                j.fingerprint = p[5];
+                j.title = p[6];
+                jobs.put(j.doc, j);
+            }
+        } catch (Exception e) {
+            // A damaged job list only means jobs must be started again; audio is kept.
+        }
+    }
+
+    private void saveJobs() {
+        StringBuilder sb = new StringBuilder();
+        for (Job j : jobs.values()) {
+            sb.append(clean(j.doc)).append('\t').append(clean(j.voice)).append('\t').append(j.total).append('\t')
+                .append(j.paused ? 1 : 0).append('\t').append(j.focus).append('\t').append(clean(j.fingerprint)).append('\t')
+                .append(clean(j.title)).append('\n');
+        }
+        File f = jobsFile();
+        File tmp = new File(f.getParentFile(), "jobs.tsv.tmp");
+        try {
+            f.getParentFile().mkdirs();
+            try (FileOutputStream o = new FileOutputStream(tmp)) {
+                o.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                o.getFD().sync();
+            }
+            if (!tmp.renameTo(f)) {
+                f.delete();
+                tmp.renameTo(f);
+            }
+        } catch (IOException ignored) {}
+    }
+
+    /** Opens (and caches) the store of a document's voice; wipes it if the text changed. */
+    private ClipStore store(String doc, String voice, int total, String fingerprint) throws IOException {
+        String key = doc + "/" + voice;
+        ClipStore s = stores.get(key);
+        String want = total + "\t" + clean(fingerprint);
+        if (s != null) {
+            // Reuse the open store unless it was opened for different text.
+            if (fingerprint == null || want.equals(storeInfo.get(key))) return s;
+            s.close();
+            stores.remove(key);
+            storeInfo.remove(key);
+        }
+        File dir = storeDir(doc, voice);
+        File info = new File(dir, "info.tsv");
+        if (info.isFile()) {
+            String have = new String(ClipStore.readAll(info), StandardCharsets.UTF_8).trim();
+            if (fingerprint == null) {
+                // Opened without a job: trust what is stored.
+                want = have;
+                total = Integer.parseInt(have.split("\t", -1)[0]);
+            } else if (!have.equals(want.trim())) {
+                ClipStore.deleteRecursively(dir); // the text changed: old audio no longer fits
+            }
+        } else if (fingerprint == null) {
+            return null;
+        }
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create " + dir);
+        if (!info.isFile()) {
+            try (FileOutputStream o = new FileOutputStream(info)) {
+                o.write(want.getBytes(StandardCharsets.UTF_8));
+                o.getFD().sync();
+            }
+        }
+        s = new ClipStore(dir, total);
+        stores.put(key, s);
+        storeInfo.put(key, want);
+        if (stores.size() > 4) {
+            String oldest = stores.keySet().iterator().next();
+            if (!oldest.equals(key)) {
+                stores.remove(oldest).close();
+                storeInfo.remove(oldest);
+            }
+        }
+        return s;
+    }
+
+    private ClipStore store(Job j) throws IOException {
+        return store(j.doc, j.voice, j.total, j.fingerprint);
+    }
+
+    // ---------- API ----------
+
+    /**
+     * Creates the job for a document (or updates it). {@code paused} only
+     * applies to a new job; an existing one is resumed when {@code paused} is false.
+     */
+    public synchronized Status startJob(String doc, String voice, String title, int total, String fingerprint,
+                                        int[] skip, boolean paused, int focus) throws IOException {
+        Job j = jobs.get(doc);
+        if (j == null || !j.voice.equals(voice) || j.total != total || !j.fingerprint.equals(clean(fingerprint))) {
+            Job n = new Job();
+            n.doc = doc;
+            n.voice = voice;
+            n.total = total;
+            n.fingerprint = clean(fingerprint);
+            n.paused = j != null && j.voice.equals(voice) ? j.paused && paused : paused;
+            jobs.remove(doc);
+            jobs.put(doc, n);
+            j = n;
+        } else if (!paused) {
+            j.paused = false;
+        }
+        j.title = clean(title);
+        j.focus = Math.max(0, Math.min(Math.max(0, total - 1), focus));
+        j.error = "";
+        ClipStore s = store(j);
+        if (skip != null) s.setSkip(skip);
+        saveJobs();
+        notifyAll();
+        return status(j);
+    }
+
+    public synchronized void addTokens(String doc, String voice, int[] index, long[][] ids, String[] phonemes) throws IOException {
+        Job j = jobs.get(doc);
+        if (j == null || !j.voice.equals(voice)) return;
+        ClipStore s = store(j);
+        for (int k = 0; k < index.length; k++) s.addTokens(index[k], ids[k], phonemes[k]);
+        s.flushTokens();
+        notifyAll();
+    }
+
+    public synchronized int[] tokensNeeded(String doc, String voice, int from, int max) throws IOException {
+        Job j = jobs.get(doc);
+        if (j == null || !j.voice.equals(voice)) return new int[0];
+        return store(j).tokensNeeded(from, max);
+    }
+
+    public synchronized void pause(String doc) {
+        Job j = jobs.get(doc);
+        if (j == null) return;
+        j.paused = true;
+        saveJobs();
+        notifyAll();
+        emit(status(j));
+    }
+
+    public synchronized void resume(String doc) {
+        Job j = jobs.get(doc);
+        if (j == null) return;
+        j.paused = false;
+        j.error = "";
+        saveJobs();
+        notifyAll();
+        emit(status(j));
+    }
+
+    /** Forgets a document's job and, if asked, deletes all audio prepared for it. */
+    public synchronized void remove(String doc, boolean deleteAudio) {
+        jobs.remove(doc);
+        if (doc.equals(liveDoc)) liveDoc = null;
+        saveJobs();
+        if (deleteAudio) {
+            List<String> keys = new ArrayList<>(stores.keySet());
+            for (String k : keys) {
+                if (k.startsWith(doc + "/")) {
+                    stores.remove(k).close();
+                    storeInfo.remove(k);
+                }
+            }
+            ClipStore.deleteRecursively(new File(new File(root, "audio"), safe(doc)));
+        }
+        notifyAll();
+    }
+
+    public synchronized void setEffort(Effort e, boolean onlyWhileCharging) {
+        effort = e;
+        onlyCharging = onlyWhileCharging;
+        notifyAll();
+    }
+
+    /** The reader is at this sentence (called while reading aloud). */
+    public synchronized void live(String doc, String voice, int index) {
+        Job j = jobs.get(doc);
+        if (j == null || !j.voice.equals(voice)) return;
+        liveDoc = doc;
+        liveIndex = Math.max(0, index);
+        liveAt = System.currentTimeMillis();
+        if (j.focus != liveIndex) j.focus = liveIndex;
+        notifyAll();
+    }
+
+    public synchronized void endLive() {
+        liveDoc = null;
+        saveJobs(); // remembers the focus
+        notifyAll();
+    }
+
+    /** Device conditions changed (charger, temperature): re-check now. */
+    public synchronized void poke() {
+        notifyAll();
+    }
+
+    public static final class ClipResult {
+        public ClipStore.Clip clip;
+        public String phonemes = "";
+    }
+
+    /** Stored audio for a sentence; null if it has not been prepared yet. */
+    public synchronized ClipResult getClip(String doc, String voice, int index) throws IOException {
+        Job j = jobs.get(doc);
+        ClipStore s = j != null && j.voice.equals(voice) ? store(j) : store(doc, voice, 0, null);
+        if (s == null) return null;
+        ClipStore.Clip c = s.clip(index);
+        if (c == null) return null;
+        ClipResult r = new ClipResult();
+        r.clip = c;
+        ClipStore.Tokens t = s.readTokens(index);
+        if (t != null) r.phonemes = t.phonemes;
+        return r;
+    }
+
+    public synchronized List<Status> statuses() {
+        List<Status> out = new ArrayList<>();
+        for (Job j : jobs.values()) out.add(status(j));
+        return out;
+    }
+
+    public synchronized Status statusOf(String doc) {
+        Job j = jobs.get(doc);
+        return j == null ? null : status(j);
+    }
+
+    /** True if there is something the core will do by itself (now or when conditions allow). */
+    public synchronized boolean hasPendingWork() {
+        for (Job j : jobs.values()) {
+            try {
+                if (!j.paused && !store(j).complete()) return true;
+            } catch (IOException ignored) {}
+        }
+        return liveActive();
+    }
+
+    // ---------- policy ----------
+
+    private boolean liveActive() {
+        return liveDoc != null && System.currentTimeMillis() - liveAt < LIVE_MS;
+    }
+
+    int threadsFor(Effort e) {
+        int cores = Math.max(1, device.cores());
+        switch (e) {
+            case GENTLE:
+                return Math.max(1, Math.min(2, cores / 4));
+            case FAST:
+                return Math.max(1, cores - 1);
+            default:
+                return Math.max(1, Math.min(cores, Math.max(2, cores / 2)));
+        }
+    }
+
+    private double restFor(Effort e) {
+        return e == Effort.GENTLE ? 0.6 : e == Effort.BALANCED ? 0.1 : 0;
+    }
+
+    private String blockReason() {
+        int thermal = device.thermal();
+        if (thermal >= THERMAL_SEVERE || (effort == Effort.GENTLE && thermal >= THERMAL_MODERATE)) return "hot";
+        boolean charging = device.charging();
+        if (onlyCharging && !charging) return "charger";
+        int b = device.battery();
+        if (!charging && b >= 0 && b < LOW_BATTERY) return "battery";
+        return null;
+    }
+
+    private Plan plan() {
+        Plan p = new Plan();
+        int thermal = device.thermal();
+        // 1. The sentence being listened to, and the ones after it, come first.
+        if (liveActive() && thermal < THERMAL_CRITICAL) {
+            Job j = jobs.get(liveDoc);
+            if (j != null) {
+                try {
+                    ClipStore s = store(j);
+                    int window = j.paused ? LIVE_AHEAD : s.total;
+                    int i = nextForward(s, liveIndex, window);
+                    if (i >= 0) {
+                        p.job = j;
+                        p.index = i;
+                        p.live = true;
+                        p.threads = Math.max(threadsFor(effort), threadsFor(Effort.BALANCED));
+                        return p;
+                    }
+                    if (hasTokenGap(s, liveIndex, Math.min(window, LIVE_AHEAD))) {
+                        p.wantsTokens = true;
+                        p.waitMs = 300;
+                    }
+                } catch (IOException e) {
+                    j.error = String.valueOf(e.getMessage());
+                }
+            }
+        }
+        // 2. Background preparation, in queue order.
+        String block = blockReason();
+        for (Job j : jobs.values()) {
+            if (j.paused || !j.error.isEmpty()) continue;
+            try {
+                ClipStore s = store(j);
+                if (s.complete()) continue;
+                if (block != null) {
+                    p.blocked = block;
+                    p.waitMs = Math.min(p.waitMs, 30_000);
+                    break;
+                }
+                int i = s.nextTodo(j.focus, s.total);
+                if (i >= 0) {
+                    p.job = j;
+                    p.index = i;
+                    p.threads = threadsFor(effort);
+                    p.rest = restFor(effort);
+                    if (thermal >= THERMAL_MODERATE) {
+                        // Warm: fewer threads and longer breathers.
+                        p.threads = Math.min(p.threads, threadsFor(Effort.GENTLE));
+                        p.rest = Math.max(p.rest, 1.0);
+                    }
+                    return p;
+                }
+                p.wantsTokens = true;
+                p.waitMs = Math.min(p.waitMs, 500);
+            } catch (IOException e) {
+                j.error = String.valueOf(e.getMessage());
+            }
+        }
+        return p;
+    }
+
+    /** Next sentence to prepare at or after {@code from}, looking at most {@code window} sentences ahead. */
+    private static int nextForward(ClipStore s, int from, int window) {
+        int end = Math.min(s.total, from + Math.max(1, window));
+        for (int i = Math.max(0, from); i < end; i++) {
+            if (!s.isDone(i)) return s.hasTokens(i) ? i : -1; // keep order: wait for tokens of the next one
+        }
+        return -1;
+    }
+
+    private static boolean hasTokenGap(ClipStore s, int from, int window) {
+        int end = Math.min(s.total, from + Math.max(1, window));
+        for (int i = Math.max(0, from); i < end; i++) if (!s.isDone(i) && !s.hasTokens(i)) return true;
+        return false;
+    }
+
+    private Status status(Job j) {
+        Status st = new Status();
+        st.doc = j.doc;
+        st.voice = j.voice;
+        st.title = j.title;
+        st.total = j.total;
+        st.rtf = rtf;
+        st.threads = loadedThreads;
+        try {
+            ClipStore s = store(j);
+            st.done = Math.min(j.total, s.doneCount());
+            boolean live = liveActive() && j.doc.equals(liveDoc);
+            String block = blockReason();
+            if (s.complete()) st.state = "done";
+            else if (!j.error.isEmpty()) {
+                st.state = j.error.startsWith("voice:") ? "voice" : "error";
+                st.message = j.error.startsWith("voice:") ? j.error.substring(6) : j.error;
+            } else if (j.doc.equals(currentDoc)) st.state = "running";
+            else if (j.paused && !live) st.state = "paused";
+            else if (block != null && !live) st.state = block;
+            else if (s.nextTodo(j.focus, s.total) < 0) st.state = "tokens";
+            else st.state = "queued";
+            int left = j.total - st.done;
+            if (emaMs > 0 && left > 0 && ("running".equals(st.state) || "queued".equals(st.state))) st.eta = Math.round(left * emaMs / 1000.0);
+        } catch (IOException e) {
+            st.state = "error";
+            st.message = String.valueOf(e.getMessage());
+        }
+        return st;
+    }
+
+    private void emit(Status s) {
+        try {
+            listener.onStatus(s);
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void emitAll() {
+        for (Job j : jobs.values()) emit(status(j));
+    }
+
+    private void activity(boolean working, boolean waiting) {
+        if (activityKnown && working == lastWorking && waiting == lastWaiting) return;
+        activityKnown = true;
+        lastWorking = working;
+        lastWaiting = waiting;
+        try {
+            listener.onActivity(working, waiting);
+        } catch (RuntimeException ignored) {}
+    }
+
+    // ---------- the worker ----------
+
+    private void loop() {
+        long idleSince = 0;
+        while (running) {
+            Plan plan;
+            synchronized (this) {
+                if (!running) break;
+                plan = plan();
+                if (plan.index < 0) {
+                    currentDoc = null;
+                    emitAll();
+                    activity(false, plan.blocked != null);
+                    long now = System.currentTimeMillis();
+                    if (idleSince == 0) idleSince = now;
+                    // Free the voice model's memory when nothing has happened for a while.
+                    if (loadedThreads != 0 && now - idleSince > 90_000) {
+                        synth.close();
+                        loadedThreads = 0;
+                    }
+                    try {
+                        wait(plan.waitMs);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    continue;
+                }
+                idleSince = 0;
+                currentDoc = plan.job.doc;
+            }
+            activity(true, false);
+            work(plan);
+        }
+        synth.close();
+        loadedThreads = 0;
+    }
+
+    private void work(Plan plan) {
+        Job j = plan.job;
+        int i = plan.index;
+        long t0 = System.currentTimeMillis();
+        try {
+            ClipStore s;
+            ClipStore.Tokens tok;
+            synchronized (this) {
+                s = store(j);
+                tok = s.readTokens(i);
+            }
+            if (tok == null) return;
+            if (tok.ids.length <= 2) {
+                // Nothing to say (only symbols): record it so it is not looked at again.
+                synchronized (this) {
+                    s.writeClip(i, null, "none", 0, 0, "");
+                }
+                return;
+            }
+            if (loadedThreads != plan.threads) {
+                synth.close();
+                loadedThreads = 0;
+                synth.load(plan.threads);
+                loadedThreads = plan.threads;
+            }
+            long ts = System.currentTimeMillis();
+            Audio a = synth.synth(tok.ids, j.voice);
+            long synthMs = System.currentTimeMillis() - ts;
+            float peak = 0;
+            for (float v : a.pcm) {
+                if (v != v) { peak = 0; break; }
+                peak = Math.max(peak, Math.abs(v));
+            }
+            if (a.pcm.length == 0 || peak < 1e-4f) throw new IOException("The voice produced no sound");
+            Encoded e = encode(a);
+            synchronized (this) {
+                if (!running) return;
+                s.writeClip(i, e.data, e.ext, a.pcm.length, a.sampleRate, a.durations);
+                failures.remove(j.doc + "#" + i);
+                double seconds = a.pcm.length / (double) a.sampleRate;
+                if (seconds > 0.3) rtf = rtf == 0 ? synthMs / 1000.0 / seconds : rtf * 0.8 + 0.2 * (synthMs / 1000.0 / seconds);
+            }
+            try {
+                listener.onClip(j.doc, j.voice, i);
+            } catch (RuntimeException ignored) {}
+            // A breather between sentences keeps the tablet cool (not while someone is listening).
+            if (plan.rest > 0 && !plan.live) {
+                long rest = Math.min(20_000, Math.round((System.currentTimeMillis() - t0) * plan.rest));
+                synchronized (this) {
+                    if (running && !liveActive()) {
+                        try {
+                            wait(rest);
+                        } catch (InterruptedException ex) {
+                            return;
+                        }
+                    }
+                }
+            }
+            synchronized (this) {
+                double ms = System.currentTimeMillis() - t0;
+                emaMs = emaMs == 0 ? ms : emaMs * 0.9 + ms * 0.1;
+                long now = System.currentTimeMillis();
+                boolean finished = s.complete();
+                if (finished || now - lastStatusAt > 1000) {
+                    lastStatusAt = now;
+                    if (finished) currentDoc = null;
+                    emit(status(j));
+                }
+            }
+        } catch (VoiceMissingException e) {
+            synchronized (this) {
+                j.error = "voice:" + e.getMessage();
+                currentDoc = null;
+                emit(status(j));
+            }
+        } catch (Throwable e) {
+            synchronized (this) {
+                String key = j.doc + "#" + i;
+                int n = failures.merge(key, 1, Integer::sum);
+                // Start the voice afresh next time; it may have got into a bad state.
+                try {
+                    synth.close();
+                } catch (RuntimeException ignored) {}
+                loadedThreads = 0;
+                if (n >= 2) {
+                    // This sentence cannot be spoken: record that and move on.
+                    try {
+                        store(j).writeClip(i, null, "none", 0, 0, "");
+                        failures.remove(key);
+                    } catch (IOException io) {
+                        j.error = String.valueOf(io.getMessage());
+                    }
+                }
+                int totalFailures = failures.merge(j.doc + "#all", 1, Integer::sum);
+                if (totalFailures >= 8) {
+                    // Many failures in a row: stop this job and say why.
+                    j.error = String.valueOf(e.getMessage() == null ? e.toString() : e.getMessage());
+                    failures.remove(j.doc + "#all");
+                }
+                currentDoc = null;
+                emit(status(j));
+                try {
+                    wait(1000);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    private Encoded encode(Audio a) {
+        short[] pcm = WavWriter.toPcm16(a.pcm);
+        if (encoder != null && encoderFailures < 3) {
+            try {
+                Encoded e = encoder.encode(pcm, a.sampleRate);
+                if (e != null && e.data != null && e.data.length > 0) {
+                    encoderFailures = 0;
+                    return e;
+                }
+                encoderFailures++;
+            } catch (Throwable t) {
+                encoderFailures++;
+            }
+        }
+        return new Encoded(WavWriter.write(pcm, a.sampleRate), "wav");
+    }
+}

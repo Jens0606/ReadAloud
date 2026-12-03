@@ -1,0 +1,117 @@
+package io.github.jens0606.readaloud.prep;
+
+import static org.junit.Assert.*;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+public class ClipStoreTest {
+
+    private File dir;
+
+    @Before
+    public void setUp() throws Exception {
+        dir = Files.createTempDirectory("clipstore").toFile();
+    }
+
+    @After
+    public void tearDown() {
+        ClipStore.deleteRecursively(dir);
+    }
+
+    @Test
+    public void storesTokensAndClipsAndSurvivesReopen() throws Exception {
+        ClipStore s = new ClipStore(dir, 5);
+        s.addTokens(0, new long[] {0, 50, 83, 0}, "hə");
+        s.addTokens(2, new long[] {0, 61, 0}, "s ˈɛkənd");
+        s.flushTokens();
+        assertTrue(s.hasTokens(0));
+        assertFalse(s.hasTokens(1));
+        assertEquals(2, s.tokenCount());
+        s.writeClip(0, new byte[] {1, 2, 3}, "ogg", 24000, 24000, "3,4,5");
+        assertTrue(s.hasClip(0));
+        assertEquals(1, s.doneCount());
+        s.close();
+
+        ClipStore r = new ClipStore(dir, 5);
+        assertEquals(1, r.doneCount());
+        assertEquals(2, r.tokenCount());
+        ClipStore.Tokens t = r.readTokens(2);
+        assertArrayEquals(new long[] {0, 61, 0}, t.ids);
+        assertEquals("s ˈɛkənd", t.phonemes);
+        ClipStore.Clip c = r.clip(0);
+        assertEquals(24000, c.samples);
+        assertEquals("3,4,5", c.durations);
+        assertEquals(3, c.file.length());
+        assertNull(r.clip(1));
+        r.close();
+    }
+
+    @Test
+    public void ignoresAndTrimsAHalfWrittenLastLine() throws Exception {
+        ClipStore s = new ClipStore(dir, 4);
+        s.addTokens(0, new long[] {0, 1, 0}, "a");
+        s.addTokens(1, new long[] {0, 2, 0}, "b");
+        s.writeClip(0, new byte[] {9}, "ogg", 100, 24000, "");
+        s.close();
+        // Simulate a crash in the middle of writing the next lines.
+        try (FileOutputStream o = new FileOutputStream(new File(dir, "tokens.tsv"), true)) {
+            o.write("2\t0,5".getBytes(StandardCharsets.UTF_8));
+        }
+        try (FileOutputStream o = new FileOutputStream(new File(dir, "meta.tsv"), true)) {
+            o.write("1\togg\t10".getBytes(StandardCharsets.UTF_8));
+        }
+        ClipStore r = new ClipStore(dir, 4);
+        assertEquals(2, r.tokenCount());
+        assertFalse(r.hasTokens(2));
+        assertTrue(r.hasClip(0));
+        assertFalse(r.hasClip(1));
+        // New lines are appended cleanly after the trimmed file.
+        r.addTokens(2, new long[] {0, 7, 0}, "c");
+        r.writeClip(1, new byte[] {8, 8}, "ogg", 200, 24000, "1");
+        r.close();
+        ClipStore again = new ClipStore(dir, 4);
+        assertArrayEquals(new long[] {0, 7, 0}, again.readTokens(2).ids);
+        assertEquals(200, again.clip(1).samples);
+        again.close();
+    }
+
+    @Test
+    public void choosesWorkInOrderFromTheReadingPosition() throws Exception {
+        ClipStore s = new ClipStore(dir, 6);
+        for (int i = 0; i < 6; i++) if (i != 4) s.addTokens(i, new long[] {0, i, 0}, "x");
+        s.setSkip(new int[] {3});
+        s.writeClip(2, new byte[] {1}, "ogg", 1, 24000, "");
+        assertEquals(5, s.nextTodo(3, 6)); // 3 skipped, 4 has no tokens yet
+        assertEquals(0, s.nextTodo(0, 6));
+        assertArrayEquals(new int[] {4}, s.tokensNeeded(0, 10));
+        assertTrue(s.isDone(3));
+        assertFalse(s.complete());
+        s.close();
+    }
+
+    @Test
+    public void aMissingAudioFileIsPreparedAgain() throws Exception {
+        ClipStore s = new ClipStore(dir, 2);
+        s.addTokens(0, new long[] {0, 1, 0}, "a");
+        s.writeClip(0, new byte[] {1}, "ogg", 1, 24000, "");
+        assertTrue(new File(dir, "clips/0.ogg").delete());
+        assertNull(s.clip(0));
+        assertEquals(0, s.nextTodo(0, 2));
+        s.close();
+    }
+
+    @Test
+    public void recordsSentencesThatCannotBeSpoken() throws Exception {
+        ClipStore s = new ClipStore(dir, 2);
+        s.writeClip(1, null, "none", 0, 0, "");
+        assertTrue(s.isDone(1));
+        assertNull(s.clip(1).file);
+        s.close();
+    }
+}

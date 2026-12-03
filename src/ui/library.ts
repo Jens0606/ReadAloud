@@ -10,6 +10,7 @@ import { findVoice } from '../tts/builtin';
 import { deleteAudio } from '../db';
 import { settings } from '../settings';
 import { voiceSetupDialog } from './voice-setup';
+import { openPrepSettings } from './prep-settings';
 
 let activeGrid: HTMLElement | null = null;
 preparer.addEventListener('status', (e) => {
@@ -43,6 +44,18 @@ async function renderPrep(el: HTMLElement, docId: string, st?: PrepStatus) {
       text = `Waiting to prepare audio (${pct}% done)`;
       action = btn('Pause', () => preparer.pause(docId));
       break;
+    case 'hot':
+      text = `Audio ${pct}% · paused while the tablet cools down (continues by itself)`;
+      action = btn('Pause', () => preparer.pause(docId));
+      break;
+    case 'battery':
+      text = `Audio ${pct}% · paused: battery low. Plug in to continue`;
+      action = btn('Pause', () => preparer.pause(docId));
+      break;
+    case 'charger':
+      text = `Audio ${pct}% · waiting for the charger`;
+      action = btn('Pause', () => preparer.pause(docId));
+      break;
     case 'needs-voice':
       text = 'Audio not prepared yet';
       action = btn('Prepare audio', choose, true);
@@ -55,7 +68,7 @@ async function renderPrep(el: HTMLElement, docId: string, st?: PrepStatus) {
       text = s.done > 0 ? `Audio ${pct}% prepared${voice ? ` (${voice})` : ''}` : 'Audio not prepared yet';
       action = btn(s.done > 0 ? 'Continue' : 'Prepare audio', () => (s.voiceId ? preparer.start(docId) : choose()), true);
   }
-  const bar = s.state === 'running' || s.state === 'queued' || (s.done > 0 && s.state !== 'done')
+  const bar = ['running', 'queued', 'hot', 'battery', 'charger'].includes(s.state) || (s.done > 0 && s.state !== 'done')
     ? h('div', { class: 'progress thin' }, h('div', { class: 'progress-fill', style: `width:${pct}%` }))
     : null;
   el.replaceChildren(h('div', { class: 'prep-row' }, h('span', { class: 'prep-text' }, text), action), bar ?? '');
@@ -66,6 +79,8 @@ export async function renderLibrary(root: HTMLElement) {
   const addBtn = h('button', { class: 'btn primary big', type: 'button' }, icon('plus'), 'Add PDF');
   addBtn.onclick = () => fileInput.click();
 
+  const prepBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Audio preparation settings', title: 'Audio preparation' }, icon('settings'));
+  prepBtn.onclick = () => openPrepSettings();
   const grid = h('div', { class: 'grid', role: 'list' });
   const status = h('div', { class: 'import-status', hidden: true, role: 'status', 'aria-live': 'polite' });
 
@@ -73,6 +88,7 @@ export async function renderLibrary(root: HTMLElement) {
     h('header', { class: 'topbar' },
       h('h1', { class: 'brand' }, icon('book'), 'ReadAloud'),
       h('div', { class: 'spacer' }),
+      prepBtn,
       isApp ? null : h('a', {
         class: 'btn', href: 'https://github.com/Jens0606/ReadAloud/releases/latest/download/ReadAloud.apk',
         title: 'Download the Android app (instant reading with your tablet’s voices)',

@@ -1,0 +1,50 @@
+// The native side of the Android app (PrepPlugin.java): prepares speech in a
+// background service and stores it as files.
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
+export interface NativeStatus {
+  doc: string;
+  voice: string;
+  title: string;
+  done: number;
+  total: number;
+  /** running, queued, paused, tokens, voice, hot, battery, charger, done, error */
+  state: string;
+  eta: number;
+  message: string;
+  rtf: number;
+  threads: number;
+}
+
+export interface NativeClip {
+  state: 'ready' | 'missing' | 'skip';
+  path?: string;
+  samples?: number;
+  sampleRate?: number;
+  durations?: string;
+  phonemes?: string;
+}
+
+export interface PrepPlugin {
+  device(): Promise<{ cores: number; thermal: number; charging: boolean; battery: number; sdk: number }>;
+  voiceReady(o: { voice: string }): Promise<{ model: boolean; voice: boolean }>;
+  downloadVoice(o: { modelUrl: string; voiceUrl: string; voice: string }): Promise<void>;
+  deleteVoiceFiles(o: { voice?: string; model?: boolean }): Promise<void>;
+  requestNotifications(): Promise<void>;
+  startJob(o: { doc: string; voice: string; title: string; total: number; fingerprint: string; skip?: number[]; paused: boolean; focus: number }): Promise<NativeStatus>;
+  addTokens(o: { doc: string; voice: string; items: { i: number; ids: number[]; ph: string }[] }): Promise<void>;
+  tokensNeeded(o: { doc: string; voice: string; from: number; max: number }): Promise<{ indices: number[] }>;
+  pauseJob(o: { doc: string }): Promise<void>;
+  resumeJob(o: { doc: string }): Promise<void>;
+  removeJob(o: { doc: string; deleteAudio: boolean }): Promise<void>;
+  setEffort(o: { effort: string; onlyCharging: boolean }): Promise<void>;
+  live(o: { doc: string; voice: string; index: number }): Promise<void>;
+  endLive(): Promise<void>;
+  getClip(o: { doc: string; voice: string; index: number }): Promise<NativeClip>;
+  jobs(): Promise<{ jobs: NativeStatus[] }>;
+  addListener(event: 'prepStatus', fn: (s: NativeStatus) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'clipReady', fn: (c: { doc: string; voice: string; index: number }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'downloadProgress', fn: (p: { part: string; loaded: number; total: number }) => void): Promise<PluginListenerHandle>;
+}
+
+export const Prep = registerPlugin<PrepPlugin>('ReadAloudPrep');

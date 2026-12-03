@@ -118,13 +118,13 @@ export async function encodeOggOpus(pcm: Float32Array, sampleRate: number): Prom
   const serial = (Math.random() * 0xffffffff) >>> 0;
   const pages: Uint8Array[] = [oggPage([opusHead(sampleRate)], 0, serial, 0, 0x02), oggPage([opusTags()], 0, serial, 1, 0)];
   const total48 = PRE_SKIP + Math.round((pcm.length * OPUS_RATE) / sampleRate);
-  let granule = PRE_SKIP;
+  let granule = 0; // counts every decoded sample, including the encoder delay
   let seq = 2;
   for (let i = 0; i < packets.length; i += 50) {
     const group = packets.slice(i, i + 50);
     for (const p of group) granule += p.samples48;
     const last = i + 50 >= packets.length;
-    pages.push(oggPage(group.map((p) => p.data), last ? total48 : granule, serial, seq++, last ? 0x04 : 0));
+    pages.push(oggPage(group.map((p) => p.data), last ? Math.min(granule, total48) : granule, serial, seq++, last ? 0x04 : 0));
   }
   return new Blob(pages as BlobPart[], { type: 'audio/ogg; codecs=opus' });
 }

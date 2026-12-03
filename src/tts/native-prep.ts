@@ -1,0 +1,204 @@
+// Android app: drives the native preparation service. The service does the
+// heavy work (making and storing the audio); this module supplies it with
+// the text to speak, as phoneme ids, and relays its progress.
+import { Capacitor } from '@capacitor/core';
+import { getDoc, getText, preparedSet } from '../db';
+import { settings } from '../settings';
+import { buildModel, speakable, textFingerprint, type TextModel } from '../textmodel';
+import type { DocMeta } from '../types';
+import { engine, kokoroStyleName } from './builtin';
+import { kokoroWordTimes } from './kokoro-common';
+import { Prep, type NativeStatus } from './native-plugin';
+
+export interface ReadyClip {
+  url: string;
+  duration: number;
+  words: number[];
+  wordTimes?: [number, number][];
+}
+
+const hasSpeech = (t: string) => /[\p{L}\p{N}]/u.test(speakable(t));
+
+class NativePrep extends EventTarget {
+  private started: Promise<void> | null = null;
+  private docs = new Map<string, { meta: DocMeta; model: TextModel }>();
+  private feeding = new Map<string, Promise<void>>();
+  private focus = new Map<string, number>();
+  private urgent = new Set<string>();
+  private refeed = new Set<string>();
+  readonly statuses = new Map<string, NativeStatus>();
+  private waiters = new Set<() => void>();
+
+  /** Connects to the service and continues supplying text for unfinished jobs. */
+  init(): Promise<void> {
+    if (!this.started) {
+      this.started = (async () => {
+        await Prep.addListener('prepStatus', (s) => {
+          this.statuses.set(s.doc, s);
+          this.dispatchEvent(new CustomEvent('status', { detail: s }));
+          // The service asks for more text when it has none left to work on.
+          if (s.state === 'tokens') this.feed(s.doc, s.voice);
+          this.wake();
+        });
+        await Prep.addListener('clipReady', () => this.wake());
+        await this.applyEffort();
+        const { jobs } = await Prep.jobs();
+        for (const j of jobs) {
+          this.statuses.set(j.doc, j);
+          if (j.state !== 'done' && j.state !== 'paused') this.feed(j.doc, j.voice);
+        }
+      })().catch((e) => {
+        this.started = null;
+        throw e;
+      });
+    }
+    return this.started;
+  }
+
+  applyEffort() {
+    return Prep.setEffort({ effort: settings().effort, onlyCharging: settings().prepOnlyCharging }).catch(() => {});
+  }
+
+  private wake() {
+    const w = [...this.waiters];
+    this.waiters.clear();
+    w.forEach((fn) => fn());
+  }
+
+  /** Resolves when the service reports something new, or after `ms`. */
+  nextEvent(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        this.waiters.delete(done);
+        resolve();
+      };
+      const t = setTimeout(done, ms);
+      this.waiters.add(done);
+    });
+  }
+
+  private async doc(docId: string) {
+    let d = this.docs.get(docId);
+    if (!d) {
+      const [meta, text] = await Promise.all([getDoc(docId), getText(docId)]);
+      if (!meta || !text) throw new Error('Document not found');
+      d = { meta, model: buildModel(text) };
+      if (this.docs.size >= 2) this.docs.delete(this.docs.keys().next().value!);
+      this.docs.set(docId, d);
+    }
+    return d;
+  }
+
+  /** Text changed (extracted again): forget what we know about it. */
+  forgetDoc(docId: string) {
+    this.docs.delete(docId);
+    this.statuses.delete(docId);
+  }
+
+  /**
+   * Makes sure the service has a job for this document and voice.
+   * `paused` only matters for a new job: a paused job is prepared only as
+   * far as the reader listens; an active one is prepared in full.
+   */
+  async ensureJob(docId: string, voiceId: string, o: { paused: boolean; focus?: number }): Promise<NativeStatus> {
+    await this.init();
+    const { meta, model } = await this.doc(docId);
+    const voice = kokoroStyleName(voiceId);
+    // Sentences with nothing to say, and ones already stored by an earlier
+    // version of the app, need no work.
+    const skip: number[] = [];
+    const old = await preparedSet(docId, voiceId).catch(() => new Set<number>());
+    for (const s of model.sentences) if (old.has(s.index) || !hasSpeech(s.text)) skip.push(s.index);
+    const focus = o.focus ?? meta.position;
+    this.focus.set(docId, focus);
+    const status = await Prep.startJob({
+      doc: docId, voice, title: meta.title, total: model.sentences.length,
+      fingerprint: textFingerprint(model), skip, paused: o.paused, focus,
+    });
+    this.statuses.set(docId, status);
+    this.dispatchEvent(new CustomEvent('status', { detail: status }));
+    this.feed(docId, voice);
+    return status;
+  }
+
+  /** Turns the document's text into phoneme ids for the service, nearest the reading position first. */
+  private feed(docId: string, voice: string): Promise<void> {
+    const running = this.feeding.get(docId);
+    if (running) {
+      this.refeed.add(docId);
+      return running;
+    }
+    const run = (async () => {
+      const { model } = await this.doc(docId);
+      const british = /^b[fm]_/.test(voice);
+      for (;;) {
+        this.refeed.delete(docId);
+        const quick = this.urgent.delete(docId);
+        const { indices } = await Prep.tokensNeeded({ doc: docId, voice, from: this.focus.get(docId) ?? 0, max: quick ? 4 : 40 });
+        if (indices.length === 0) {
+          if (this.refeed.has(docId)) continue;
+          break;
+        }
+        const items: { i: number; ids: number[]; ph: string }[] = [];
+        for (const i of indices) {
+          const s = model.sentences[i];
+          if (!s) continue;
+          try {
+            const tok = await engine.tokenize(speakable(s.text), british);
+            items.push({ i, ids: tok.ids, ph: tok.phonemes });
+          } catch {
+            items.push({ i, ids: [0, 0], ph: '' }); // cannot be spoken: the service skips it
+          }
+        }
+        await Prep.addTokens({ doc: docId, voice, items });
+      }
+    })()
+      .catch((e) => console.warn('[prep] could not supply text', e))
+      .finally(() => this.feeding.delete(docId));
+    this.feeding.set(docId, run);
+    return run;
+  }
+
+  /** The reader is listening at this sentence: the service works there first. */
+  live(docId: string, voiceId: string, index: number) {
+    const voice = kokoroStyleName(voiceId);
+    const moved = Math.abs((this.focus.get(docId) ?? -99) - index) > 1;
+    this.focus.set(docId, index);
+    Prep.live({ doc: docId, voice, index }).catch(() => {});
+    if (moved) {
+      this.urgent.add(docId);
+      this.feed(docId, voice);
+    }
+  }
+
+  endLive() {
+    Prep.endLive().catch(() => {});
+  }
+
+  /** Stored audio for a sentence: a clip, 'skip' (nothing to say) or null (not ready yet). */
+  async clip(docId: string, voiceId: string, index: number): Promise<ReadyClip | 'skip' | null> {
+    const r = await Prep.getClip({ doc: docId, voice: kokoroStyleName(voiceId), index });
+    if (r.state === 'skip') return 'skip';
+    if (r.state !== 'ready' || !r.path) return null;
+    const durs = r.durations ? r.durations.split(',').map(Number) : null;
+    const { words, wordTimes } = kokoroWordTimes(r.phonemes ?? '', durs && durs.length > 2 ? durs : null);
+    return {
+      url: Capacitor.convertFileSrc(r.path),
+      duration: (r.samples ?? 0) / (r.sampleRate || 24000),
+      words,
+      wordTimes,
+    };
+  }
+
+  pause(docId: string) {
+    return Prep.pauseJob({ doc: docId }).catch(() => {});
+  }
+
+  async remove(docId: string, deleteAudio: boolean) {
+    this.forgetDoc(docId);
+    await Prep.removeJob({ doc: docId, deleteAudio }).catch(() => {});
+  }
+}
+
+export const nativePrep = new NativePrep();
