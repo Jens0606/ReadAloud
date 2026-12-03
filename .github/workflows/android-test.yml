@@ -39,7 +39,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --no-daemon
+          ./gradlew :app:testDebugUnitTest --no-daemon
       - name: Enable hardware acceleration for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -61,7 +61,7 @@ jobs:
           working-directory: android
           script: |
             adb logcat -c || true
-            ./gradlew connectedDebugAndroidTest --no-daemon && echo TESTS_PASSED > result.txt || echo TESTS_FAILED > result.txt
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon && echo TESTS_PASSED > result.txt || echo TESTS_FAILED > result.txt
             echo "===== app log lines ====="
             adb logcat -d -s System.out:I ReadAloud:V TestRunner:I | grep -E "READALOUD|ReadAloud|TestRunner" | tail -120 || true
             if grep -q FAILED result.txt; then echo "===== recent errors ====="; adb logcat -d "*:E" | tail -150; fi

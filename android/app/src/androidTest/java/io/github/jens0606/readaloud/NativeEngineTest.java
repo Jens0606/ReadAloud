@@ -121,4 +121,69 @@ public class NativeEngineTest {
         core.remove(doc, true);
         assertFalse(c.file.exists());
     }
+
+    private static void shell(String cmd) throws Exception {
+        android.os.ParcelFileDescriptor pfd = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(cmd);
+        try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)) {
+            byte[] buf = new byte[4096];
+            while (in.read(buf) > 0) { /* wait for the command to finish */ }
+        }
+    }
+
+    private static String waitForState(PrepCore core, String doc, String wanted, long ms) throws Exception {
+        long end = System.currentTimeMillis() + ms;
+        String state = null;
+        while (System.currentTimeMillis() < end) {
+            PrepCore.Status s = core.statusOf(doc);
+            state = s == null ? null : s.state;
+            if (wanted.equals(state)) return state;
+            Thread.sleep(200);
+        }
+        return state;
+    }
+
+    @Test
+    public void e_pausesWhileTheTabletIsHotAndContinuesWhenItCools() throws Exception {
+        Prep prep = Prep.get(ctx());
+        PrepCore core = prep.core;
+        String doc = "heattest";
+        core.remove(doc, true);
+        try {
+            // Tell Android the device is seriously hot (thermal status 3 = severe).
+            shell("cmd thermalservice override-status 3");
+            Thread.sleep(500);
+            assertEquals("Android reports the overridden temperature", 3, prep.thermal());
+            core.startJob(doc, "bf_emma", "Heat test", 2, "fp", null, false, 0);
+            core.addTokens(doc, "bf_emma", new int[] {0, 1}, new long[][] {HELLO, HELLO}, new String[] {"a", "b"});
+            assertEquals("hot", waitForState(core, doc, "hot", 10_000));
+            Thread.sleep(1500);
+            assertEquals("nothing is prepared while hot", 0, core.statusOf(doc).done);
+        } finally {
+            shell("cmd thermalservice reset");
+        }
+        core.poke();
+        assertEquals("done", waitForState(core, doc, "done", 120_000));
+        System.out.println("READALOUD heat: paused while hot, finished after cooling");
+        core.remove(doc, true);
+    }
+
+    @Test
+    public void f_gentleEffortUsesFewerThreads() throws Exception {
+        PrepCore core = Prep.get(ctx()).core;
+        String doc = "efforttest";
+        core.remove(doc, true);
+        core.setEffort(PrepCore.Effort.GENTLE, false);
+        try {
+            core.startJob(doc, "bf_emma", "Effort test", 1, "fp", null, false, 0);
+            core.addTokens(doc, "bf_emma", new int[] {0}, new long[][] {HELLO}, new String[] {"a"});
+            assertEquals("done", waitForState(core, doc, "done", 120_000));
+            int cores = Runtime.getRuntime().availableProcessors();
+            int expected = Math.max(1, Math.min(2, cores / 4));
+            System.out.println("READALOUD effort: gentle used " + core.statusOf(doc).threads + " thread(s) of " + cores + " cores");
+            assertEquals(expected, core.statusOf(doc).threads);
+        } finally {
+            core.setEffort(PrepCore.Effort.BALANCED, false);
+            core.remove(doc, true);
+        }
+    }
 }

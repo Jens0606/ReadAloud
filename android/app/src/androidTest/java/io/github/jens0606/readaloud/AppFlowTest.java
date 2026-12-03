@@ -112,6 +112,12 @@ public class AppFlowTest {
             System.out.println("READALOUD card: " + ready);
             PrepCore.Status st = Prep.get(current()).core.statuses().get(0);
             assertEquals("done", st.state);
+            // The background service was running with its progress notification.
+            android.app.NotificationManager nm = (android.app.NotificationManager) current().getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            boolean shown = false;
+            for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) shown |= n.getId() == 41;
+            System.out.println("READALOUD service notification shown: " + shown);
+            assertTrue("the preparation service showed its notification", shown);
             System.out.println("READALOUD job: " + st.done + "/" + st.total + " rtf " + st.rtf + " threads " + st.threads);
 
             // ---- open it: real PDF pages are drawn ----
