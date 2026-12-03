@@ -1,6 +1,8 @@
 import type { NarratorEvents, NarratorLike } from '../speech';
 import { speakable, type TextModel } from '../textmodel';
 import { engine, pcmToWav } from './builtin';
+import { getClip as getStoredClip, putClip } from '../db';
+import { encodeClip } from './encode';
 import { wordTimings, type WordSpan } from './wordtiming';
 
 interface Clip {
@@ -31,7 +33,7 @@ export class PiperNarrator implements NarratorLike {
   private lastWord = -1;
   private stalls = 0;
 
-  constructor(private model: TextModel, private ev: NarratorEvents) {
+  constructor(private model: TextModel, private ev: NarratorEvents, private docId = '') {
     this.audio.preload = 'auto';
     (this.audio as any).preservesPitch = true;
   }
@@ -141,6 +143,10 @@ export class PiperNarrator implements NarratorLike {
     let clip: Clip | null = null;
     for (let attempt = 0; ; attempt++) {
       try {
+        // Prepared audio plays instantly, without starting the voice engine.
+        const stored = await this.storedClip(this.index);
+        if (stored) { clip = stored; this.clips.set(this.index, Promise.resolve(stored)); break; }
+        if (token !== this.token) { clearTimeout(slow); clearInterval(ticker); return; }
         await engine.load(this.voiceId!, (l, t) => {
           loadingPct = t > 0 && l < t ? `Loading voice… ${Math.round((l / t) * 100)}%` : '';
           label = 'Getting the voice ready…';
@@ -240,19 +246,49 @@ export class PiperNarrator implements NarratorLike {
     else {
       const voice = this.voiceId;
       const lead = s.text.indexOf(text.slice(0, Math.min(8, text.length)));
-      p = engine.synth(text, urgent).then((r) => {
+      p = this.storedClip(i).then((stored) => stored ?? engine.synth(text, urgent).then((r) => {
         if (voice !== this.voiceId) return null;
+        // Keep a compressed copy so this sentence is instant next time.
+        if (this.docId && voice) {
+          encodeClip(r.pcm, r.sampleRate)
+            .then((blob) => putClip(this.docId, voice, i, {
+              blob, duration: r.pcm.length / r.sampleRate, words: r.words, wordTimes: r.wordTimes, textLength: s.text.length,
+            }))
+            .catch(() => {});
+        }
         const url = URL.createObjectURL(pcmToWav(r.pcm, r.sampleRate));
         this.urls.set(i, url);
         const duration = r.pcm.length / r.sampleRate;
         // Kept for diagnostics: how long synthesis took vs. audio length.
         ((window as any).__raSynth ??= []).push({ ms: Math.round(r.ms), audio: Math.round(duration * 1000), exact: !!r.wordTimes });
         return { url, duration, words: wordTimings(text, lead > 0 ? lead : 0, duration, r.words, r.wordTimes) };
-      });
+      }));
       p.catch(() => this.clips.delete(i));
     }
     this.clips.set(i, p);
     return p;
+  }
+
+  /** Audio prepared earlier for this sentence, if any. */
+  private async storedClip(i: number): Promise<Clip | null> {
+    const voice = this.voiceId;
+    if (!this.docId || !voice) return null;
+    const s = this.model.sentences[i];
+    if (!s) return null;
+    let rec;
+    try {
+      rec = await getStoredClip(this.docId, voice, i);
+    } catch {
+      return null;
+    }
+    if (!rec || rec.textLength !== s.text.length || voice !== this.voiceId) return null;
+    const text = speakable(s.text);
+    const lead = Math.max(0, s.text.indexOf(text.slice(0, Math.min(8, text.length))));
+    const old = this.urls.get(i);
+    if (old) URL.revokeObjectURL(old);
+    const url = URL.createObjectURL(rec.blob);
+    this.urls.set(i, url);
+    return { url, duration: rec.duration, words: wordTimings(text, lead, rec.duration, rec.words, rec.wordTimes) };
   }
 
   private loopWords(token: number) {

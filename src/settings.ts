@@ -16,6 +16,8 @@ export interface Settings {
   /** Tablet speech engine voice name (Android app). */
   nativeVoice: string | null;
   autoScroll: boolean;
+  /** Prepare natural-voice audio automatically for newly added documents. */
+  autoPrepare: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -25,6 +27,7 @@ const DEFAULTS: Settings = {
   voiceURI: null,
   nativeVoice: null,
   autoScroll: true,
+  autoPrepare: true,
 };
 
 let current: Settings = { ...DEFAULTS };

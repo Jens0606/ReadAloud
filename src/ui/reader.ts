@@ -69,7 +69,7 @@ class ReaderView implements ReaderControls {
         : 'Your tablet is preparing speech slower than it is read, so there are pauses. A Light voice (⚙ Settings) will be smoother.', 9000),
     };
     this.device = new Narrator(model, ev);
-    this.builtin = new PiperNarrator(model, ev);
+    this.builtin = new PiperNarrator(model, ev, meta.id);
     this.builtin.voiceId = settings().builtinVoice;
     if (isApp) {
       this.native = new NativeNarrator(model, ev);

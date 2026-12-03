@@ -5,6 +5,61 @@ import type { DocMeta } from '../types';
 import { confirmDialog, menu, promptDialog } from './dialogs';
 import { h, icon, relativeTime, toast } from './dom';
 import { isApp } from '../platform';
+import { preparer, formatEta, type PrepStatus } from '../tts/preparer';
+import { findVoice } from '../tts/builtin';
+import { deleteAudio } from '../db';
+import { settings } from '../settings';
+import { voiceSetupDialog } from './voice-setup';
+
+let activeGrid: HTMLElement | null = null;
+preparer.addEventListener('status', (e) => {
+  const st = (e as CustomEvent<PrepStatus>).detail;
+  const el = activeGrid?.querySelector<HTMLElement>(`.prep[data-doc="${st.docId}"]`);
+  if (el) renderPrep(el, st.docId, st);
+});
+
+/** The "audio prepared" line on a library card. */
+async function renderPrep(el: HTMLElement, docId: string, st?: PrepStatus) {
+  const s = st ?? (await preparer.status(docId));
+  const voice = (await findVoice(s.voiceId))?.name;
+  const pct = s.total ? Math.floor((s.done / s.total) * 100) : 0;
+  const btn = (label: string, fn: () => void, primary = false) =>
+    h('button', { class: primary ? 'btn small primary' : 'btn small', type: 'button', onclick: (ev: Event) => { ev.stopPropagation(); fn(); } }, label);
+  const choose = async () => {
+    const id = await voiceSetupDialog();
+    if (id) preparer.start(docId);
+  };
+  let text = '';
+  let action: HTMLElement | null = null;
+  switch (s.state) {
+    case 'done':
+      text = `🔊 Audio ready${voice ? ` (${voice})` : ''}: plays instantly`;
+      break;
+    case 'running':
+      text = `Preparing audio${voice ? ` (${voice})` : ''}: ${pct}%${s.eta ? ` · ${formatEta(s.eta)}` : ''}`;
+      action = btn('Pause', () => preparer.pause(docId));
+      break;
+    case 'queued':
+      text = `Waiting to prepare audio (${pct}% done)`;
+      action = btn('Pause', () => preparer.pause(docId));
+      break;
+    case 'needs-voice':
+      text = 'Audio not prepared yet';
+      action = btn('Prepare audio', choose, true);
+      break;
+    case 'error':
+      text = `Audio paused: ${s.message ?? 'error'}`;
+      action = btn('Try again', () => preparer.start(docId), true);
+      break;
+    default:
+      text = s.done > 0 ? `Audio ${pct}% prepared${voice ? ` (${voice})` : ''}` : 'Audio not prepared yet';
+      action = btn(s.done > 0 ? 'Continue' : 'Prepare audio', () => (s.voiceId ? preparer.start(docId) : choose()), true);
+  }
+  const bar = s.state === 'running' || s.state === 'queued' || (s.done > 0 && s.state !== 'done')
+    ? h('div', { class: 'progress thin' }, h('div', { class: 'progress-fill', style: `width:${pct}%` }))
+    : null;
+  el.replaceChildren(h('div', { class: 'prep-row' }, h('span', { class: 'prep-text' }, text), action), bar ?? '');
+}
 
 export async function renderLibrary(root: HTMLElement) {
   const fileInput = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, hidden: true });
@@ -31,6 +86,7 @@ export async function renderLibrary(root: HTMLElement) {
   async function refresh() {
     const docs = await listDocs();
     grid.replaceChildren();
+    activeGrid = grid;
     if (docs.length === 0) {
       grid.append(
         h('div', { class: 'empty' },
@@ -51,11 +107,15 @@ export async function renderLibrary(root: HTMLElement) {
       e.stopPropagation();
       menu(moreBtn, [
         { label: 'Rename', icon: icon('edit'), action: () => rename(d) },
+        { label: 'Prepare audio now', icon: icon('voice'), action: () => preparer.start(d.id) },
+        { label: 'Delete prepared audio', icon: icon('trash'), action: () => clearAudio(d) },
         { label: 'Redo text extraction', icon: icon('refresh'), action: () => redo(d) },
         { label: 'Delete', icon: icon('trash'), danger: true, action: () => remove(d) },
       ]);
     };
     const open = () => (location.hash = `#/read/${d.id}`);
+    const prepEl = h('div', { class: 'prep', 'data-doc': d.id });
+    renderPrep(prepEl, d.id);
     return h('article', {
       class: 'card', role: 'listitem', tabindex: 0,
       onclick: open,
@@ -72,8 +132,18 @@ export async function renderLibrary(root: HTMLElement) {
           h('div', { class: 'progress-fill', style: `width:${pct}%` }),
         ),
         h('div', { class: 'card-foot' }, h('span', {}, `${pct}% read`), h('span', {}, relativeTime(d.lastOpenedAt))),
+        prepEl,
       ),
     );
+  }
+
+  async function clearAudio(d: DocMeta) {
+    const ok = await confirmDialog('Delete prepared audio?', `The stored speech for “${d.title}” will be removed to free space. The document itself stays.`, 'Delete audio', true);
+    if (!ok) return;
+    preparer.forget(d.id);
+    await deleteAudio(d.id);
+    toast('Prepared audio deleted');
+    refresh();
   }
 
   async function rename(d: DocMeta) {
@@ -87,6 +157,7 @@ export async function renderLibrary(root: HTMLElement) {
   async function remove(d: DocMeta) {
     const ok = await confirmDialog('Delete document?', `“${d.title}” and everything saved with it will be removed from this tablet. This cannot be undone.`, 'Delete', true);
     if (ok) {
+      preparer.forget(d.id);
       await deleteDoc(d.id);
       toast('Document deleted');
       refresh();
@@ -118,6 +189,9 @@ export async function renderLibrary(root: HTMLElement) {
     const ui = progressPanel(`Re-reading “${d.title}”…`);
     try {
       await reextract(d.id, ui.onProgress, ui.onOcrNeeded);
+      // Sentence numbering may have changed: prepared audio no longer matches.
+      preparer.forget(d.id);
+      await deleteAudio(d.id);
       toast(`Text of “${d.title}” extracted again.`);
     } catch (err) {
       console.error(err);
@@ -141,7 +215,14 @@ export async function renderLibrary(root: HTMLElement) {
         const out = await importPdf(f, ui.onProgress, ui.onOcrNeeded);
         if (out.kind === 'duplicate') toast(`“${out.meta.title}” is already in your library.`);
         else if (out.kind === 'empty') toast(`Added “${out.meta.title}”, but no readable text was found in it.`, 6000);
-        else toast(`Added “${out.meta.title}”${out.meta.ocrPages ? ` (${out.meta.ocrPages} page(s) read with OCR)` : ''}.`);
+        else {
+          toast(`Added “${out.meta.title}”${out.meta.ocrPages ? ` (${out.meta.ocrPages} page(s) read with OCR)` : ''}.`);
+          // Prepare the audio in the background with the chosen natural voice.
+          if (settings().autoPrepare && settings().builtinVoice) {
+            preparer.start(out.meta.id);
+            toast('Preparing the audio in the background. Keep ReadAloud open (ideally plugged in); you can read meanwhile.', 7000);
+          }
+        }
       } catch (err) {
         console.error(err);
         const reason = err instanceof Error && /password/i.test(err.message) ? ' It is password-protected.' : '';

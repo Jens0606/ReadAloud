@@ -20,7 +20,18 @@ async function route() {
 }
 
 window.addEventListener('hashchange', route);
-loadSettings().then(route);
+loadSettings().then(() => {
+  route();
+  // Resume preparing audio where it left off.
+  import('./tts/preparer').then(({ preparer }) => preparer.init());
+});
+// In the app, the voice engine needs the isolation headers added by the
+// native side; if the first page load missed them, reload once.
+if (isApp && !self.crossOriginIsolated) {
+  let again = false;
+  try { again = sessionStorage.getItem('ra-coi-reload') === '1'; sessionStorage.setItem('ra-coi-reload', '1'); } catch { /* ignore */ }
+  if (!again) setTimeout(() => location.reload(), 300);
+}
 requestPersistence();
 
 // Service worker: offline support, and the headers that let the voice engine

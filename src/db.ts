@@ -6,18 +6,34 @@ interface ReadAloudDB extends DBSchema {
   files: { key: string; value: { id: string; blob: Blob } };
   texts: { key: string; value: DocText };
   settings: { key: string; value: unknown };
+  /** Prepared speech, key "docId|voiceId|sentenceIndex". */
+  audio: { key: string; value: StoredClip };
+}
+
+export interface StoredClip {
+  blob: Blob;
+  duration: number;
+  /** phoneme count per word (timing fallback) */
+  words: number[];
+  /** exact word timings when the voice reports them */
+  wordTimes?: [number, number][];
+  /** length of the sentence text it was made from (detects changed text) */
+  textLength: number;
 }
 
 let dbp: Promise<IDBPDatabase<ReadAloudDB>> | null = null;
 
 export function db(): Promise<IDBPDatabase<ReadAloudDB>> {
   if (!dbp) {
-    dbp = openDB<ReadAloudDB>('readaloud', 1, {
-      upgrade(d) {
-        d.createObjectStore('docs', { keyPath: 'id' });
-        d.createObjectStore('files', { keyPath: 'id' });
-        d.createObjectStore('texts', { keyPath: 'id' });
-        d.createObjectStore('settings');
+    dbp = openDB<ReadAloudDB>('readaloud', 2, {
+      upgrade(d, oldVersion) {
+        if (oldVersion < 1) {
+          d.createObjectStore('docs', { keyPath: 'id' });
+          d.createObjectStore('files', { keyPath: 'id' });
+          d.createObjectStore('texts', { keyPath: 'id' });
+          d.createObjectStore('settings');
+        }
+        if (oldVersion < 2) d.createObjectStore('audio');
       },
     });
   }
@@ -64,13 +80,37 @@ export async function updateDoc(id: string, patch: Partial<DocMeta>) {
 
 export async function deleteDoc(id: string) {
   const d = await db();
-  const tx = d.transaction(['docs', 'files', 'texts'], 'readwrite');
+  const tx = d.transaction(['docs', 'files', 'texts', 'audio'], 'readwrite');
   await Promise.all([
     tx.objectStore('docs').delete(id),
     tx.objectStore('files').delete(id),
     tx.objectStore('texts').delete(id),
+    tx.objectStore('audio').delete(IDBKeyRange.bound(`${id}|`, `${id}|\uffff`)),
     tx.done,
   ]);
+}
+
+// ----- prepared speech -----
+
+const clipKey = (doc: string, voice: string, i: number) => `${doc}|${voice}|${i}`;
+
+export async function getClip(doc: string, voice: string, i: number) {
+  return (await db()).get('audio', clipKey(doc, voice, i));
+}
+
+export async function putClip(doc: string, voice: string, i: number, clip: StoredClip) {
+  await (await db()).put('audio', clip, clipKey(doc, voice, i));
+}
+
+/** Sentence indices already prepared for a document and voice. */
+export async function preparedSet(doc: string, voice: string): Promise<Set<number>> {
+  const keys = await (await db()).getAllKeys('audio', IDBKeyRange.bound(`${doc}|${voice}|`, `${doc}|${voice}|\uffff`));
+  return new Set(keys.map((k) => Number(String(k).split('|')[2])));
+}
+
+export async function deleteAudio(doc: string, voice?: string) {
+  const prefix = voice ? `${doc}|${voice}|` : `${doc}|`;
+  await (await db()).delete('audio', IDBKeyRange.bound(prefix, `${prefix}\uffff`));
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

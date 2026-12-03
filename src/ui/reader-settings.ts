@@ -118,6 +118,10 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
       + ` (speed score ${(1 / engine.rtf).toFixed(1)}×).`));
   }
   builtinSection.append(h('p', { class: 'hint' }, 'Each voice is downloaded once and stored on this tablet.'));
+  const auto = h('input', { type: 'checkbox', class: 'switch', checked: settings().autoPrepare });
+  auto.onchange = () => updateSettings({ autoPrepare: auto.checked });
+  builtinSection.append(h('label', { class: 'toggle-row' },
+    h('span', {}, 'Prepare the audio of new documents automatically, so they play instantly (runs while ReadAloud is open)'), auto));
 
 
   // ----- Device voice -----
