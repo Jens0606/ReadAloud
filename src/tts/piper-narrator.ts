@@ -218,8 +218,8 @@ export class PiperNarrator implements NarratorLike {
 
   /** Prepare the next few sentences while this one plays, and forget old ones. */
   private prefetch() {
-    // Prepared strictly in order, two sentences ahead.
-    for (let k = 1; k <= 2; k++) if (this.index + k < this.count) this.getClip(this.index + k).catch(() => {});
+    // Prepared strictly in order, a few sentences ahead.
+    for (let k = 1; k <= 3; k++) if (this.index + k < this.count) this.getClip(this.index + k).catch(() => {});
     for (const i of [...this.clips.keys()]) {
       if (i < this.index - 1 || i > this.index + 6) {
         this.clips.delete(i);

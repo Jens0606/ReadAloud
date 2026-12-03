@@ -22,10 +22,11 @@ const ttsBase = () => new URL(BASE + 'tts/', location.href).href;
 export const voicesBase = () => new URL(BASE + 'voices/', location.href).href;
 /** Size of the shared Piper engine files (phonemizer + ONNX runtime), downloaded once. */
 export const ENGINE_BYTES = 30_000_000;
-/** Size of the shared Kokoro model + runtime, downloaded once. */
-export const KOKORO_BYTES = 105_000_000;
-/** Full-precision model used on the graphics chip (WebGPU). */
-export const KOKORO_GPU_BYTES = 345_000_000;
+/** Size of the shared Kokoro model + runtime, downloaded once. The
+ *  full-precision model is used everywhere: in browsers it runs about twice
+ *  as fast as the compressed (q8) one, on the processor and graphics chip. */
+export const KOKORO_BYTES = 345_000_000;
+/** Older compressed model; only deleted for tablets that downloaded it. */
 const kokoroCpuUrl = () => voicesBase() + 'kokoro/model.onnx';
 const kokoroGpuUrl = () => voicesBase() + 'kokoro/model-fp32.onnx';
 
@@ -47,8 +48,9 @@ export function hasWebGPU(): Promise<boolean> {
   return gpu;
 }
 export type Backend = 'webgpu' | 'wasm';
-const PREF_KEY = 'readaloud.kokoroBackend';
-const BAD_KEY = 'readaloud.kokoroBad';
+// v2: re-measured after switching the processor to the full-precision model.
+const PREF_KEY = 'readaloud.kokoroBackend.v2';
+const BAD_KEY = 'readaloud.kokoroBad.v2';
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* ignore */ } },
@@ -75,8 +77,7 @@ export async function backendOrder(): Promise<Backend[]> {
   return order.length ? order : ['wasm'];
 }
 
-const modelUrl = (b: Backend) => (b === 'webgpu' ? kokoroGpuUrl() : kokoroCpuUrl());
-const kokoroModelUrl = async () => modelUrl((await backendOrder())[0]);
+const modelUrl = (_b: Backend) => kokoroGpuUrl();
 const kokoroVoiceUrl = (v: BuiltinVoice) => voicesBase() + `kokoro/${v.style}.bin`;
 
 let catalogue: Promise<BuiltinVoice[]> | null = null;
@@ -118,8 +119,7 @@ export async function isInstalled(id: string): Promise<boolean> {
   const v = await findVoice(id);
   if (!v) return false;
   if (v.family === 'kokoro') {
-    const anyModel = (await cached(kokoroCpuUrl())) || (await cached(kokoroGpuUrl()));
-    return anyModel && (await cached(kokoroVoiceUrl(v)));
+    return (await cached(kokoroGpuUrl())) && (await cached(kokoroVoiceUrl(v)));
   }
   return cached(voicesBase() + id + '.onnx');
 }
@@ -128,9 +128,7 @@ export async function isInstalled(id: string): Promise<boolean> {
 export async function downloadSize(v: BuiltinVoice): Promise<number> {
   if (await isInstalled(v.id)) return 0;
   if (v.family === 'kokoro') {
-    if ((await cached(kokoroCpuUrl())) || (await cached(kokoroGpuUrl()))) return v.bytes;
-    const url = await kokoroModelUrl();
-    return v.bytes + (url === kokoroGpuUrl() ? KOKORO_GPU_BYTES : KOKORO_BYTES);
+    return v.bytes + ((await cached(kokoroGpuUrl())) ? 0 : KOKORO_BYTES);
   }
   const engineReady = (await cached(ttsBase() + 'piper_phonemize.data')) && (await cached(ttsBase() + 'ort-wasm-simd-threaded.wasm'));
   return v.bytes + (engineReady ? 0 : ENGINE_BYTES);
@@ -317,7 +315,9 @@ class VoiceEngine {
         const r = await this.call<{ backend: Backend; rtf: number; threads: number }>('kokoro', this.kokoroLoad(v, b), 120_000);
         current = b;
         if (!best || r.rtf < best.rtf) best = r;
-        if (r.rtf <= 0.75) break; // fast enough for smooth reading
+        // Both ways share the same model file, so measuring the second one
+        // costs no download: keep going unless this one is clearly fast.
+        if (r.rtf <= 0.35) break;
       } catch (e) {
         lastErr = e as Error;
         this.killWorker('kokoro', lastErr);
@@ -329,6 +329,8 @@ class VoiceEngine {
       await this.call('kokoro', this.kokoroLoad(v, best.backend), 120_000);
     }
     store.set(PREF_KEY, best.backend);
+    // Free the space used by the older compressed model, if present.
+    caches.open(VOICE_CACHE).then((c) => c.delete(kokoroCpuUrl())).catch(() => {});
     this.backend = best.backend;
     this.rtf = best.rtf;
     this.threads = best.threads;

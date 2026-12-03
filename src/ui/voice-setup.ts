@@ -1,5 +1,5 @@
 import { settings, updateSettings } from '../settings';
-import { downloadSize, engine, hasWebGPU, isInstalled, listBuiltinVoices, removeVoice, type BuiltinVoice } from '../tts/builtin';
+import { downloadSize, engine, isInstalled, listBuiltinVoices, removeVoice, type BuiltinVoice } from '../tts/builtin';
 import { h, toast } from './dom';
 
 const mb = (b: number) => `${Math.round(b / 1_000_000)} MB`;
@@ -14,9 +14,7 @@ export async function builtinVoiceList(onChosen: (id: string) => void): Promise<
   }
   const refresh = async () => wrap.replaceWith(await builtinVoiceList(onChosen));
   const groups: [string, string, BuiltinVoice[]][] = [
-    ['Natural voices', (await hasWebGPU())
-      ? 'Recommended. The most human-sounding. One shared download of about 350 MB (the fast version for your tablet’s graphics chip), then each extra voice is under 1 MB.'
-      : 'Recommended. The most human-sounding. One shared download of about 100 MB, then each extra voice is under 1 MB.', voices.filter((v) => v.family === 'kokoro')],
+    ['Natural voices', 'Recommended. The most human-sounding. One shared download of about 350 MB, then each extra voice is under 1 MB.', voices.filter((v) => v.family === 'kokoro')],
     ['Light voices', 'Smaller and quicker to start, but they sound more robotic.', voices.filter((v) => v.family === 'piper')],
   ];
   for (const [title, desc, list] of groups) {

@@ -8,11 +8,7 @@ import { join } from 'node:path';
 const HF = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0';
 // Kokoro-82M (Apache-2.0). The "timestamped" export also reports how long each
 // sound lasts, which gives exact word highlighting; fall back to the plain one.
-const KOKORO_MODELS = [
-  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model_quantized.onnx',
-  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
-];
-// Full-precision model for tablets whose graphics chip can run it (much faster).
+// Full-precision model: in browsers it runs about twice as fast as the q8 one.
 const KOKORO_GPU_MODELS = [
   'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model.onnx',
   'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx',
@@ -45,16 +41,6 @@ const available = [];
 
 // ----- Kokoro (natural voices) -----
 mkdirSync(join(out, 'kokoro'), { recursive: true });
-const modelPath = join(out, 'kokoro', 'model.onnx');
-for (const url of KOKORO_MODELS) {
-  try {
-    await download(url, modelPath);
-    console.log('kokoro model ok', url);
-    break;
-  } catch (e) {
-    console.warn('kokoro model skipped', e.message);
-  }
-}
 const gpuPath = join(out, 'kokoro', 'model-fp32.onnx');
 for (const url of KOKORO_GPU_MODELS) {
   try {
@@ -65,7 +51,7 @@ for (const url of KOKORO_GPU_MODELS) {
     console.warn('kokoro gpu model skipped', e.message);
   }
 }
-if (existsSync(modelPath)) {
+if (existsSync(gpuPath)) {
   for (const v of KOKORO_VOICES) {
     const dest = join(out, 'kokoro', `${v.style}.bin`);
     try {
