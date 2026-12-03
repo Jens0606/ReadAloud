@@ -39,7 +39,7 @@ export default defineConfig(({ mode }) => {
       },
       injectManifest: {
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,webmanifest}'],
-        globIgnores: ['voices/**', 'tts/**', 'ocr/**'],
+        globIgnores: ['voices/**', 'tts/**', 'ocr/**', 'pdfjs/**'],
         maximumFileSizeToCacheInBytes: 6_000_000,
       },
     }),

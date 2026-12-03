@@ -113,3 +113,54 @@ describe('ocrLinesToParagraphs', () => {
       .toEqual(['First line of text continues here.', 'Second para ends.']);
   });
 });
+
+import { alignRuns, linesToParagraphsWithRuns, ocrLinesToParagraphsWithRuns } from '../src/textlayout';
+
+describe('runs (text position on the page)', () => {
+  it('maps every fragment to its offsets in the paragraph text', () => {
+    const lines = itemsToLines([
+      item('The ', 50, 700, 20), item('quick', 70, 700, 25), item('brown', 100, 700, 25, true),
+      item('fox jumps.', 50, 686, 50),
+    ]);
+    const [p] = linesToParagraphsWithRuns(lines);
+    expect(p.text).toBe('The quick brown fox jumps.');
+    expect(p.runs.map((r) => p.text.slice(r.s, r.e))).toEqual(['The', 'quick', 'brown', 'fox jumps.']);
+    expect(p.runs[1]).toMatchObject({ x: 70, y: 700, w: 25 });
+    // "The " had a trailing space: its run is narrower than the fragment.
+    expect(p.runs[0].w).toBeCloseTo(15);
+  });
+  it('handles words re-joined across a line-end hyphen', () => {
+    const lines = itemsToLines([item('An exam-', 50, 700, 40, true), item('ple here.', 50, 686, 45)]);
+    const [p] = linesToParagraphsWithRuns(lines);
+    expect(p.text).toBe('An example here.');
+    expect(p.runs.map((r) => p.text.slice(r.s, r.e))).toEqual(['An exam', 'ple here.']);
+  });
+  it('keeps repeated words in order', () => {
+    const lines = itemsToLines([item('the', 50, 700, 15), item('the', 70, 700, 15), item('the', 90, 700, 15)]);
+    const [p] = linesToParagraphsWithRuns(lines);
+    expect(p.runs.map((r) => [r.s, r.e])).toEqual([[0, 3], [4, 7], [8, 11]]);
+  });
+  it('expands ligatures consistently', () => {
+    const lines = itemsToLines([item('ﬁne ﬂow', 50, 700, 40)]);
+    const [p] = linesToParagraphsWithRuns(lines);
+    expect(p.text.slice(p.runs[0].s, p.runs[0].e)).toBe('fine flow');
+  });
+  it('skips fragments it cannot place instead of guessing', () => {
+    const runs = alignRuns('hello world', [{ text: 'hello world', x: 0, y: 0, size: 10, right: 50, parts: [
+      { text: 'hello', x: 0, y: 0, w: 20, size: 10 }, { text: 'zzz', x: 20, y: 0, w: 10, size: 10 }, { text: 'world', x: 30, y: 0, w: 20, size: 10 },
+    ] }]);
+    expect(runs.map((r) => [r.s, r.e])).toEqual([[0, 5], [6, 11]]);
+  });
+  it('uses word boxes for OCR text', () => {
+    const L = (text: string, y: number, words: [string, number, number][]) => ({
+      text, x0: 100, y0: y, x1: 900, y1: y + 40, words: words.map(([t, a, b]) => ({ text: t, x0: a, y0: y, x1: b, y1: y + 40 })),
+    });
+    const [p] = ocrLinesToParagraphsWithRuns([
+      L('Hello big', 100, [['Hello', 100, 300], ['big', 320, 420]]),
+      L('world.', 150, [['world.', 100, 330]]),
+    ]);
+    expect(p.text).toBe('Hello big world.');
+    expect(p.runs.map((r) => p.text.slice(r.s, r.e))).toEqual(['Hello', 'big', 'world.']);
+    expect(p.runs[1]).toMatchObject({ x: 320, w: 100, y: -140, size: 40 });
+  });
+});

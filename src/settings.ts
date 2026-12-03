@@ -18,7 +18,20 @@ export interface Settings {
   autoScroll: boolean;
   /** Prepare natural-voice audio automatically for newly added documents. */
   autoPrepare: boolean;
+  /** How the document is shown: real PDF pages or reflowed text. */
+  view: 'pages' | 'text';
+  /** Page view zoom (1 = fit width). */
+  pageZoom: number;
+  /** Last highlight colour used. */
+  hlColor: import('./types').HighlightColor;
+  notesOpen: boolean;
+  /** How hard the tablet works when preparing audio in the background. */
+  effort: Effort;
+  /** Only prepare audio while the tablet is charging. */
+  prepOnlyCharging: boolean;
 }
+
+export type Effort = 'gentle' | 'balanced' | 'fast';
 
 const DEFAULTS: Settings = {
   rate: 1,
@@ -28,6 +41,12 @@ const DEFAULTS: Settings = {
   nativeVoice: null,
   autoScroll: true,
   autoPrepare: true,
+  view: 'pages',
+  pageZoom: 1,
+  hlColor: 'yellow',
+  notesOpen: false,
+  effort: 'balanced',
+  prepOnlyCharging: false,
 };
 
 let current: Settings = { ...DEFAULTS };

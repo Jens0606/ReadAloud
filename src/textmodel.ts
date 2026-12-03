@@ -9,6 +9,8 @@ export interface Para {
   /** global paragraph index */
   index: number;
   page: number;
+  /** index of the paragraph within its page */
+  local: number;
   text: string;
   /** first sentence index in this paragraph */
   firstSentence: number;
@@ -103,18 +105,45 @@ export function buildModel(doc: DocText): TextModel {
   const paras: Para[] = [];
   const sentences: Sentence[] = [];
   for (const page of doc.pages) {
-    for (const text of page.paragraphs) {
-      const p: Para = { index: paras.length, page: page.page, text, firstSentence: sentences.length, sentenceCount: 0 };
+    page.paragraphs.forEach((text, local) => {
+      const p: Para = { index: paras.length, page: page.page, local, text, firstSentence: sentences.length, sentenceCount: 0 };
       for (const [start, end] of splitSentences(text)) {
         sentences.push({ index: sentences.length, para: p.index, start, end, text: text.slice(start, end) });
         p.sentenceCount++;
       }
       paras.push(p);
-    }
+    });
   }
   const charsBefore = [0];
   for (const s of sentences) charsBefore.push(charsBefore[charsBefore.length - 1] + s.text.length);
   return { paras, sentences, charsBefore, totalChars: charsBefore[charsBefore.length - 1] };
+}
+
+/** The sentence of paragraph `para` that contains character `offset` (or the nearest one). */
+export function sentenceAt(model: TextModel, para: number, offset: number): number {
+  const p = model.paras[para];
+  if (!p || p.sentenceCount === 0) return -1;
+  let best = p.firstSentence;
+  for (let k = 0; k < p.sentenceCount; k++) {
+    const s = model.sentences[p.firstSentence + k];
+    if (offset >= s.start) best = s.index;
+    if (offset < s.end) break;
+  }
+  return best;
+}
+
+/** A short fingerprint of the text; changes when sentences change. */
+export function textFingerprint(model: TextModel): string {
+  let h = 0x811c9dc5;
+  for (const s of model.sentences) {
+    for (let i = 0; i < s.text.length; i++) {
+      h ^= s.text.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    h ^= 0x0a;
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0') + '-' + model.sentences.length;
 }
 
 /** Text sent to the speech engine: tidies things that sound bad when read. */

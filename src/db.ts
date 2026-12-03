@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { DocMeta, DocText } from './types';
+import type { Annotation, DocMeta, DocText } from './types';
 
 interface ReadAloudDB extends DBSchema {
   docs: { key: string; value: DocMeta };
@@ -8,6 +8,7 @@ interface ReadAloudDB extends DBSchema {
   settings: { key: string; value: unknown };
   /** Prepared speech, key "docId|voiceId|sentenceIndex". */
   audio: { key: string; value: StoredClip };
+  annotations: { key: string; value: Annotation; indexes: { docId: string } };
 }
 
 export interface StoredClip {
@@ -25,7 +26,7 @@ let dbp: Promise<IDBPDatabase<ReadAloudDB>> | null = null;
 
 export function db(): Promise<IDBPDatabase<ReadAloudDB>> {
   if (!dbp) {
-    dbp = openDB<ReadAloudDB>('readaloud', 2, {
+    dbp = openDB<ReadAloudDB>('readaloud', 3, {
       upgrade(d, oldVersion) {
         if (oldVersion < 1) {
           d.createObjectStore('docs', { keyPath: 'id' });
@@ -34,6 +35,7 @@ export function db(): Promise<IDBPDatabase<ReadAloudDB>> {
           d.createObjectStore('settings');
         }
         if (oldVersion < 2) d.createObjectStore('audio');
+        if (oldVersion < 3) d.createObjectStore('annotations', { keyPath: 'id' }).createIndex('docId', 'docId');
       },
     });
   }
@@ -80,14 +82,34 @@ export async function updateDoc(id: string, patch: Partial<DocMeta>) {
 
 export async function deleteDoc(id: string) {
   const d = await db();
-  const tx = d.transaction(['docs', 'files', 'texts', 'audio'], 'readwrite');
+  const tx = d.transaction(['docs', 'files', 'texts', 'audio', 'annotations'], 'readwrite');
+  const annKeys = await tx.objectStore('annotations').index('docId').getAllKeys(id);
   await Promise.all([
     tx.objectStore('docs').delete(id),
     tx.objectStore('files').delete(id),
     tx.objectStore('texts').delete(id),
     tx.objectStore('audio').delete(IDBKeyRange.bound(`${id}|`, `${id}|\uffff`)),
+    ...annKeys.map((k) => tx.objectStore('annotations').delete(k)),
     tx.done,
   ]);
+}
+
+// ----- highlights and comments -----
+
+export async function listAnnotations(docId: string): Promise<Annotation[]> {
+  return (await db()).getAllFromIndex('annotations', 'docId', docId);
+}
+
+export async function putAnnotation(a: Annotation) {
+  await (await db()).put('annotations', a);
+}
+
+export async function deleteAnnotation(id: string) {
+  await (await db()).delete('annotations', id);
+}
+
+export async function putText(text: DocText) {
+  await (await db()).put('texts', text);
 }
 
 // ----- prepared speech -----

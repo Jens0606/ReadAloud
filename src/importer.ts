@@ -1,6 +1,6 @@
 import { extractPdf, type ExtractProgress } from './extract';
 import { db, getDoc, getFile, saveNewDoc } from './db';
-import type { DocMeta } from './types';
+import { GEOMETRY_VERSION, type DocMeta } from './types';
 
 async function sha256(buf: ArrayBuffer): Promise<string> {
   const d = await crypto.subtle.digest('SHA-256', buf);
@@ -41,7 +41,7 @@ export async function importPdf(
     ocrPages: res.ocrPages,
     charCount,
   };
-  await saveNewDoc(meta, new Blob([data], { type: 'application/pdf' }), { id, pages: res.pages });
+  await saveNewDoc(meta, new Blob([data], { type: 'application/pdf' }), { id, pages: res.pages, geom: GEOMETRY_VERSION });
   return { kind: charCount === 0 ? 'empty' : 'added', meta };
 }
 
@@ -60,7 +60,7 @@ export async function reextract(
   const tx = d.transaction(['docs', 'texts'], 'readwrite');
   await Promise.all([
     tx.objectStore('docs').put(updated),
-    tx.objectStore('texts').put({ id, pages: res.pages }),
+    tx.objectStore('texts').put({ id, pages: res.pages, geom: GEOMETRY_VERSION }),
     tx.done,
   ]);
   return updated;

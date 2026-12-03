@@ -37,7 +37,13 @@ export async function ocrCanvas(
     const lines: OcrLine[] = [];
     for (const b of data.blocks ?? [])
       for (const p of b.paragraphs)
-        for (const l of p.lines) lines.push({ text: l.text, ...l.bbox });
+        for (const l of p.lines) {
+          lines.push({
+            text: l.text,
+            ...l.bbox,
+            words: (l.words ?? []).map((w) => ({ text: w.text, ...w.bbox })),
+          });
+        }
     return { text: data.text, lines };
   } finally {
     progressCb = null;

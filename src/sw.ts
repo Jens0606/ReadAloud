@@ -91,7 +91,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
         if (hit) return isolate(hit);
       }
       // Engine files (OCR, voice engine) and the voice list: cache on first use.
-      if (path.startsWith('ocr/') || path.startsWith('tts/') || path === 'voices/index.json') {
+      if (path.startsWith('ocr/') || path.startsWith('tts/') || path.startsWith('pdfjs/') || path === 'voices/index.json') {
         const cache = await caches.open(RUNTIME_CACHE);
         const hit = await cache.match(req);
         if (hit && path !== 'voices/index.json') return isolate(hit);

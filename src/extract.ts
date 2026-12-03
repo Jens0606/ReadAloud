@@ -3,16 +3,37 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import {
   itemsToLines,
-  linesToParagraphs,
-  ocrLinesToParagraphs,
+  linesToParagraphsWithRuns,
+  ocrLinesToParagraphsWithRuns,
   ocrTextToParagraphs,
   removeHeadersFooters,
   type Line,
+  type ParaWithRuns,
   type TItem,
 } from './textlayout';
-import type { PageText } from './types';
+import { RUN_FIELDS, type PageText } from './types';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+const assetBase = () => new URL(import.meta.env.BASE_URL + 'pdfjs/', location.href).href;
+
+/** Text boxes: how far above/below the baseline a line of text reaches. */
+const ASCENT = 0.86;
+const BOX = 1.16;
+
+function packRuns(paras: ParaWithRuns[], box: (r: ParaWithRuns['runs'][number]) => [number, number, number, number]): Float32Array {
+  const n = paras.reduce((a, p) => a + p.runs.length, 0);
+  const out = new Float32Array(n * RUN_FIELDS);
+  let o = 0;
+  paras.forEach((p, pi) => {
+    for (const r of p.runs) {
+      const [x, top, w, h] = box(r);
+      out.set([pi, r.s, r.e, x, top, w, h, r.font ?? 0], o);
+      o += RUN_FIELDS;
+    }
+  });
+  return out;
+}
 
 export interface ExtractProgress {
   phase: 'text' | 'ocr';
@@ -43,25 +64,33 @@ async function pageHasImages(page: PDFPageProxy): Promise<boolean> {
   return ops.fnArray.some((f) => IMAGE_OPS.has(f));
 }
 
-async function pageLines(page: PDFPageProxy): Promise<Line[]> {
+async function pageLines(page: PDFPageProxy): Promise<{ lines: Line[]; w: number; h: number }> {
   const content = await page.getTextContent();
+  // Positions are taken in "viewport" space (the page as displayed, after
+  // rotation and cropping) so they match what is drawn on screen.
+  const vp = page.getViewport({ scale: 1 });
   const items: TItem[] = [];
+  const fontKind = (name: string): number => {
+    const fam = (content.styles[name]?.fontFamily ?? '').toLowerCase();
+    return fam.includes('mono') ? 2 : fam.includes('serif') && !fam.includes('sans') ? 1 : 0;
+  };
   for (const it of content.items) {
     if (!('str' in it)) continue;
-    const [, , c, d, e, f] = it.transform as number[];
+    const t = pdfjs.Util.transform(vp.transform, it.transform as number[]);
     items.push({
+      font: fontKind(it.fontName),
       str: it.str,
-      x: e,
-      y: f - page.view[1],
+      x: t[4],
+      y: vp.height - t[5], // baseline, measured upwards from the bottom
       w: it.width,
-      size: Math.hypot(c, d) || it.height,
+      size: Math.hypot(t[2], t[3]) || it.height,
       eol: it.hasEOL,
     });
   }
-  return itemsToLines(items);
+  return { lines: itemsToLines(items), w: vp.width, h: vp.height };
 }
 
-async function renderForOcr(page: PDFPageProxy): Promise<HTMLCanvasElement> {
+async function renderForOcr(page: PDFPageProxy): Promise<{ canvas: HTMLCanvasElement; scale: number }> {
   const base = page.getViewport({ scale: 1 });
   // Aim for ~2000px on the long side: good accuracy without running out of memory.
   const scale = Math.min(3, 2000 / Math.max(base.width, base.height));
@@ -73,12 +102,17 @@ async function renderForOcr(page: PDFPageProxy): Promise<HTMLCanvasElement> {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvasContext: ctx, viewport }).promise;
-  return canvas;
+  return { canvas, scale };
 }
 
 export async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
   // pdf.js takes ownership of the buffer it is given, so hand it a copy.
-  return pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) }).promise;
+  return pdfjs.getDocument({
+    data: new Uint8Array(data.slice(0)),
+    cMapUrl: assetBase() + 'cmaps/',
+    cMapPacked: true,
+    standardFontDataUrl: assetBase() + 'standard_fonts/',
+  }).promise;
 }
 
 export async function extractPdf(
@@ -99,22 +133,28 @@ export async function extractPdf(
 
     const total = pdf.numPages;
     const allLines: Line[][] = [];
-    const heights: number[] = [];
+    const sizes: { w: number; h: number }[] = [];
     for (let i = 1; i <= total; i++) {
       onProgress({ phase: 'text', page: i, total, message: `Reading text: page ${i} of ${total}` });
       const page = await pdf.getPage(i);
-      allLines.push(await pageLines(page));
-      // Baselines are measured from the bottom of the (possibly cropped) page.
-      const [, y0, , y1] = page.view;
-      heights.push(y1 - y0);
+      const { lines, w, h } = await pageLines(page);
+      allLines.push(lines);
+      sizes.push({ w, h });
       page.cleanup();
     }
 
-    const cleaned = removeHeadersFooters(allLines, heights);
-    const pages: PageText[] = cleaned.map((lines, i) => ({
-      page: i + 1,
-      paragraphs: linesToParagraphs(lines),
-    }));
+    const cleaned = removeHeadersFooters(allLines, sizes.map((s) => s.h));
+    const pages: PageText[] = cleaned.map((lines, i) => {
+      const paras = linesToParagraphsWithRuns(lines);
+      const H = sizes[i].h;
+      return {
+        page: i + 1,
+        paragraphs: paras.map((p) => p.text),
+        w: sizes[i].w,
+        h: H,
+        runs: packRuns(paras, (r) => [r.x, H - r.y - r.size * ASCENT, r.w, r.size * BOX]),
+      };
+    });
 
     // Pages with (almost) no text but with pictures are probably scanned.
     const needOcr: number[] = [];
@@ -135,14 +175,24 @@ export async function extractPdf(
         const label = `Recognising scanned page ${k + 1} of ${needOcr.length} (page ${n})`;
         onProgress({ phase: 'ocr', page: k + 1, total: needOcr.length, pageProgress: 0, message: label });
         const page = await pdf.getPage(n);
-        const canvas = await renderForOcr(page);
+        const { canvas, scale } = await renderForOcr(page);
         page.cleanup();
         const ocr = await ocrCanvas(canvas, (pp) =>
           onProgress({ phase: 'ocr', page: k + 1, total: needOcr.length, pageProgress: pp, message: label }),
         );
         canvas.width = canvas.height = 0;
-        const paragraphs = ocr.lines.length ? ocrLinesToParagraphs(ocr.lines) : ocrTextToParagraphs(ocr.text);
-        pages[n - 1] = { page: n, paragraphs, ocr: true };
+        const base = { page: n, ocr: true, w: sizes[n - 1].w, h: sizes[n - 1].h };
+        if (ocr.lines.length) {
+          const paras = ocrLinesToParagraphsWithRuns(ocr.lines);
+          pages[n - 1] = {
+            ...base,
+            paragraphs: paras.map((p) => p.text),
+            // OCR boxes are in image pixels (y = -bottom): convert to page units.
+            runs: packRuns(paras, (r) => [r.x / scale, (-r.y - r.size) / scale, r.w / scale, r.size / scale]),
+          };
+        } else {
+          pages[n - 1] = { ...base, paragraphs: ocrTextToParagraphs(ocr.text) };
+        }
       }
     }
 

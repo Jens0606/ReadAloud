@@ -1,7 +1,7 @@
 // Copies the OCR engine (Tesseract) and the built-in voice engine (Piper
 // phonemizer + ONNX Runtime) into public/ so the app never needs to contact
 // another website to do OCR or speak.
-import { mkdirSync, copyFileSync } from 'node:fs';
+import { mkdirSync, copyFileSync, cpSync } from 'node:fs';
 import { join } from 'node:path';
 
 const pub = join(process.cwd(), 'public');
@@ -32,4 +32,8 @@ copyAll(join(pub, 'tts'), [
   [join(ort, 'ort-wasm-simd-threaded.jsep.mjs'), 'ort-wasm-simd-threaded.jsep.mjs'],
   [join(process.cwd(), 'src', 'tts', 'piper-worker.js'), 'piper-worker.js'],
 ]);
-console.log('OCR and voice engine assets copied to public/');
+// pdf.js needs these to draw PDFs that do not embed their fonts/character maps.
+const pdfjs = pkg('pdfjs-dist');
+cpSync(join(pdfjs, 'cmaps'), join(pub, 'pdfjs', 'cmaps'), { recursive: true });
+cpSync(join(pdfjs, 'standard_fonts'), join(pub, 'pdfjs', 'standard_fonts'), { recursive: true });
+console.log('OCR, voice engine and PDF assets copied to public/');

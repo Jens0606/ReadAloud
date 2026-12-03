@@ -24,8 +24,13 @@ const supportsHighlights = typeof CSS !== 'undefined' && 'highlights' in CSS && 
 
 /** Paints a named highlight (CSS Custom Highlight API) without touching the DOM,
  *  so it never disturbs the user's own text selection. */
-export function paintHighlight(name: string, ranges: Range[]) {
+export function paintHighlight(name: string, ranges: Range[], priority = 0) {
   if (!supportsHighlights) return;
-  if (ranges.length === 0) CSS.highlights.delete(name);
-  else CSS.highlights.set(name, new Highlight(...ranges));
+  if (ranges.length === 0) {
+    CSS.highlights.delete(name);
+    return;
+  }
+  const hl = new Highlight(...ranges);
+  hl.priority = priority;
+  CSS.highlights.set(name, hl);
 }

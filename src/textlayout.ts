@@ -9,6 +9,19 @@ export interface TItem {
   w: number;
   size: number;
   eol: boolean;
+  /** 0 = sans-serif, 1 = serif, 2 = monospace (used to estimate letter widths) */
+  font?: number;
+}
+
+/** One original text fragment of a line, kept so text can be mapped back to
+ *  its place on the page (same units as the line: y grows upwards). */
+export interface LinePart {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  size: number;
+  font?: number;
 }
 
 export interface Line {
@@ -17,6 +30,18 @@ export interface Line {
   y: number;
   size: number;
   right: number;
+  parts?: LinePart[];
+}
+
+/** A stretch of paragraph text [s, e) and where it sits (units of the parts). */
+export interface Run {
+  s: number;
+  e: number;
+  x: number;
+  y: number;
+  w: number;
+  size: number;
+  font?: number;
 }
 
 export function cleanText(s: string): string {
@@ -45,14 +70,16 @@ export function itemsToLines(items: TItem[]): Line[] {
       Math.abs(raw.y - cur.y) < Math.max(cur.size, size) * 0.5 &&
       raw.x > cur.x - size; // jumping far left means a new line/column
 
+    const part: LinePart = { text: str, x: raw.x, y: raw.y, w: raw.w, size, font: raw.font };
     if (sameLine && cur) {
       const gap = raw.x - cur.right;
       if (gap > size * 0.15 && !cur.text.endsWith(' ') && !str.startsWith(' ')) cur.text += ' ';
       cur.text += str;
       cur.right = Math.max(cur.right, raw.x + raw.w);
       cur.size = Math.max(cur.size, size);
+      cur.parts!.push(part);
     } else {
-      cur = { text: str, x: raw.x, y: raw.y, size, right: raw.x + raw.w };
+      cur = { text: str, x: raw.x, y: raw.y, size, right: raw.x + raw.w, parts: [part] };
       lines.push(cur);
     }
     forceNew = raw.eol;
@@ -141,7 +168,7 @@ function percentile(xs: number[], p: number): number {
 const ENDS_SENTENCE = /[.!?:;"”’)\]]$/;
 
 /** Groups lines into paragraphs using spacing, indentation and font size. */
-export function linesToParagraphs(lines: Line[]): string[] {
+export function linesToParagraphGroups(lines: Line[]): Line[][] {
   if (lines.length === 0) return [];
   const gaps: number[] = [];
   for (let i = 1; i < lines.length; i++) {
@@ -158,8 +185,8 @@ export function linesToParagraphs(lines: Line[]): string[] {
   const shortLines = lines.filter((l) => l.right < right - width * 0.3).length;
   const listPage = lines.length >= 4 && shortLines / lines.length >= 0.4;
 
-  const paras: string[] = [];
-  let cur = lines[0].text;
+  const groups: Line[][] = [];
+  let cur: Line[] = [lines[0]];
   for (let i = 1; i < lines.length; i++) {
     const prev = lines[i - 1];
     const line = lines[i];
@@ -177,14 +204,76 @@ export function linesToParagraphs(lines: Line[]): string[] {
     else if (listPage && /^[\p{Lu}\d•·▪◦‣–-]/u.test(line.text) && !/[-,–]$/.test(prev.text)) brk = true;
 
     if (brk) {
-      paras.push(cur);
-      cur = line.text;
+      groups.push(cur);
+      cur = [line];
     } else {
-      cur = joinLines(cur, line.text);
+      cur.push(line);
     }
   }
-  paras.push(cur);
-  return paras.map((p) => p.trim()).filter((p) => p.length > 0);
+  groups.push(cur);
+  return groups;
+}
+
+const groupText = (g: Line[]) => g.reduce((acc, l) => joinLines(acc, l.text), '').trim();
+
+export function linesToParagraphs(lines: Line[]): string[] {
+  return linesToParagraphGroups(lines).map(groupText).filter((p) => p.length > 0);
+}
+
+export interface ParaWithRuns {
+  text: string;
+  runs: Run[];
+}
+
+/**
+ * Finds where each original fragment ended up inside the finished paragraph
+ * text (after joining lines, removing hyphenation and tidying spaces), so
+ * every stretch of text can be mapped back to its place on the page.
+ */
+export function alignRuns(text: string, group: Line[]): Run[] {
+  const runs: Run[] = [];
+  let cursor = 0;
+  for (const line of group) {
+    for (const part of line.parts ?? []) {
+      const raw = part.text;
+      let pt = raw.replace(/\s+/g, ' ').trim();
+      if (!pt) continue;
+      let idx = text.indexOf(pt, cursor);
+      if (idx < 0 || idx - cursor > 3) {
+        // A hyphen at the end of a line is dropped when the word is re-joined.
+        const cut = pt.replace(/[-\u00AD]$/, '');
+        const idx2 = cut && cut !== pt ? text.indexOf(cut, cursor) : -1;
+        if (idx2 >= 0 && idx2 - cursor <= 3) {
+          idx = idx2;
+          pt = cut;
+        } else continue;
+      }
+      // Leading/trailing spaces of the fragment are not part of the run.
+      const lead = raw.length - raw.trimStart().length;
+      const len = Math.max(1, raw.length);
+      const used = Math.min(pt.length, len - lead);
+      runs.push({
+        s: idx,
+        e: idx + pt.length,
+        x: part.x + (part.w * lead) / len,
+        y: part.y,
+        w: (part.w * used) / len,
+        size: part.size,
+        font: part.font,
+      });
+      cursor = idx + pt.length;
+    }
+  }
+  return runs;
+}
+
+export function linesToParagraphsWithRuns(lines: Line[]): ParaWithRuns[] {
+  return linesToParagraphGroups(lines)
+    .map((g) => {
+      const text = groupText(g);
+      return { text, runs: alignRuns(text, g) };
+    })
+    .filter((p) => p.text.length > 0);
 }
 
 /** Paragraphs from OCR output: blank lines separate paragraphs. */
@@ -202,7 +291,7 @@ export function ocrTextToParagraphs(text: string): string[] {
     .filter((p) => p.length > 0 && !PAGE_NUMBER.test(p));
 }
 
-export interface OcrLine {
+export interface OcrWord {
   text: string;
   x0: number;
   y0: number;
@@ -210,11 +299,11 @@ export interface OcrLine {
   y1: number;
 }
 
-/**
- * Paragraphs from OCR line boxes (image coordinates, y grows downwards),
- * using the same spacing/indent rules as for real PDF text.
- */
-export function ocrLinesToParagraphs(ocrLines: OcrLine[]): string[] {
+export interface OcrLine extends OcrWord {
+  words?: OcrWord[];
+}
+
+function ocrLinesToLines(ocrLines: OcrLine[]): Line[] {
   const kept = ocrLines
     .map((l) => ({ ...l, text: cleanText(l.text).replace(/\s+/g, ' ').trim() }))
     .filter((l) => l.text.length > 0);
@@ -222,6 +311,33 @@ export function ocrLinesToParagraphs(ocrLines: OcrLine[]): string[] {
   // OCR boxes vary with ascenders/descenders, so use one size for the page
   // (no heading detection by size) and measure from the box bottoms.
   const size = median(kept.map((l) => l.y1 - l.y0)) || 20;
-  const lines: Line[] = kept.map((l) => ({ text: l.text, x: l.x0, y: -l.y1, size, right: l.x1 }));
-  return linesToParagraphs(lines).filter((p) => !PAGE_NUMBER.test(p));
+  return kept.map((l) => ({
+    text: l.text,
+    x: l.x0,
+    y: -l.y1,
+    size,
+    right: l.x1,
+    // Word boxes (or the whole line) for mapping text back onto the page.
+    parts: (l.words?.length ? l.words : [l]).map((w) => ({
+      text: cleanText(w.text),
+      x: w.x0,
+      y: -w.y1,
+      w: w.x1 - w.x0,
+      size: w.y1 - w.y0,
+      font: 1,
+    })),
+  }));
+}
+
+/**
+ * Paragraphs from OCR line boxes (image coordinates, y grows downwards),
+ * using the same spacing/indent rules as for real PDF text.
+ */
+export function ocrLinesToParagraphs(ocrLines: OcrLine[]): string[] {
+  return linesToParagraphs(ocrLinesToLines(ocrLines)).filter((p) => !PAGE_NUMBER.test(p));
+}
+
+/** As above, with the position of each word (run units: image pixels, y = -bottom). */
+export function ocrLinesToParagraphsWithRuns(ocrLines: OcrLine[]): ParaWithRuns[] {
+  return linesToParagraphsWithRuns(ocrLinesToLines(ocrLines)).filter((p) => !PAGE_NUMBER.test(p.text));
 }

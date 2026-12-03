@@ -6,3 +6,4 @@ public/ocr
 public/tts
 public/voices
 dist-app
+public/pdfjs

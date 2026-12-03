@@ -1,4 +1,17 @@
-import { getDoc, getText, updateDoc } from '../db';
+import { getDoc, getFile, getText, updateDoc } from '../db';
+import { notesMarkdown } from '../annotations';
+import { exportHighlightedPdf, ProtectedPdfError } from '../export-pdf';
+import { openPdf } from '../extract';
+import { saveFile, shareFile } from '../files';
+import { Geometry } from '../geometry';
+import { reextract } from '../importer';
+import { GEOMETRY_VERSION, type Annotation, type DocText } from '../types';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { Annotator } from './annotate';
+import { NotesPanel } from './notes';
+import { PageView } from './pageview';
+import { TextView } from './textview';
+import type { DocView } from './view';
 import { settings, updateSettings } from '../settings';
 import { Narrator, type NarratorEvents, type NarratorLike } from '../speech';
 import { isInstalled } from '../tts/builtin';
@@ -12,13 +25,12 @@ import { buildModel, type TextModel } from '../textmodel';
 import type { DocMeta } from '../types';
 import { loadVoices, pickVoice, speechSupported } from '../voices';
 import { h, icon, toast } from './dom';
-import { paintHighlight, rangeForOffsets } from './ranges';
 import { openSettings, openSpeed, formatRate, type ReaderControls } from './reader-settings';
 
 export type Dispose = () => void;
 
 export async function renderReader(root: HTMLElement, id: string): Promise<Dispose> {
-  const [meta, text] = await Promise.all([getDoc(id), getText(id)]);
+  let [meta, text] = await Promise.all([getDoc(id), getText(id)]);
   if (!meta || !text) {
     root.replaceChildren(
       h('main', { class: 'empty' }, h('h2', {}, 'Document not found'), h('a', { href: '#/', class: 'btn' }, 'Back to library')),
@@ -26,8 +38,26 @@ export async function renderReader(root: HTMLElement, id: string): Promise<Dispo
     return () => {};
   }
   await updateDoc(id, { lastOpenedAt: Date.now() });
+
+  // Documents added before page view existed are read once more to record
+  // where the text sits on each page. The text itself stays the same.
+  if ((text.geom ?? 0) < GEOMETRY_VERSION) {
+    const msg = h('p', {}, 'Getting this document ready for page view (one time)…');
+    const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
+    root.replaceChildren(h('main', { class: 'empty' }, icon('book'), h('h2', {}, meta.title), msg, h('div', { class: 'progress big', style: 'max-width:420px;margin:16px auto' }, bar)));
+    try {
+      await reextract(id, (p) => {
+        msg.textContent = p.message;
+        bar.style.width = `${Math.round(((p.page - 1 + (p.pageProgress ?? 1)) / p.total) * 100)}%`;
+      }, () => {});
+      [meta, text] = await Promise.all([getDoc(id), getText(id)]);
+    } catch (e) {
+      console.warn('[reader] could not add page positions', e);
+    }
+    if (!meta || !text) return () => {};
+  }
   const model = buildModel(text);
-  return new ReaderView(root, meta, model).dispose;
+  return new ReaderView(root, meta, text, model).dispose;
 }
 
 class ReaderView implements ReaderControls {
@@ -35,16 +65,21 @@ class ReaderView implements ReaderControls {
   builtin: PiperNarrator;
   native: NativeNarrator | null = null;
   narrator: NarratorLike;
-  private sentenceEls: HTMLElement[] = [];
-  private paraEls: HTMLElement[] = [];
-  private article: HTMLElement;
-  private active: HTMLElement | null = null;
+  private view: DocView | null = null;
+  private main!: HTMLElement;
+  private geo: Geometry;
+  private pdf: PDFDocumentProxy | null = null;
+  private pdfLoading: Promise<PDFDocumentProxy | null> | null = null;
+  private annotator: Annotator;
+  private notes: NotesPanel;
+  private notesBtn!: HTMLButtonElement;
+  private viewBtn!: HTMLButtonElement;
+  private playerRO: ResizeObserver | null = null;
   private playBtn!: HTMLButtonElement;
   private slider!: HTMLInputElement;
   private status!: HTMLElement;
   private speedBtn!: HTMLButtonElement;
   private followBtn!: HTMLButtonElement;
-  private chip: HTMLButtonElement;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private touching = false;
   private touchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -52,7 +87,8 @@ class ReaderView implements ReaderControls {
   private cleanups: (() => void)[] = [];
   private disposed = false;
 
-  constructor(private root: HTMLElement, private meta: DocMeta, private model: TextModel) {
+  constructor(private root: HTMLElement, private meta: DocMeta, private text: DocText, private model: TextModel) {
+    this.geo = new Geometry(text, model);
     const ev: NarratorEvents = {
       onSentence: (i) => this.showSentence(i),
       onWord: (i, a, b) => this.showWord(i, a, b),
@@ -83,16 +119,34 @@ class ReaderView implements ReaderControls {
     }
     this.narrator = this.narratorFor(settings().engine);
 
-    this.article = this.renderText();
-    this.chip = h('button', { class: 'read-here', type: 'button', hidden: true }, icon('play'), 'Read from here');
     this.build();
+    this.annotator = new Annotator({
+      docId: meta.id,
+      model,
+      host: root,
+      onReadFrom: (i) => {
+        this.narrator.seek(i);
+        if (!this.narrator.playing) this.togglePlay();
+      },
+      onChange: (list) => this.onAnnotations(list),
+    });
+    this.notes = new NotesPanel({
+      onJump: (a) => this.jumpTo(a),
+      onEditNote: (a) => this.annotator.commentDialog(a),
+      onDelete: (a) => this.annotator.remove(a),
+      onExportPdf: (mode) => this.exportPdf(mode),
+      onExportNotes: (mode) => this.exportNotes(mode),
+      onClose: () => this.toggleNotes(false),
+    });
+    root.append(this.notes.el);
+    this.toggleNotes(settings().notesOpen && window.innerWidth >= 1100, false);
     this.bindEvents();
     this.initVoice();
+    this.updateStatus();
 
-    // Restore position.
-    requestAnimationFrame(() => {
-      this.showSentence(this.narrator.index);
-      this.scrollToSentence(this.narrator.index, 'instant');
+    this.setView(this.canShowPages() ? settings().view : 'text', false).then(() => {
+      if (this.disposed) return;
+      this.annotator.load();
       if (meta.position > 0) toast(`Resuming on page ${this.pageOf(this.narrator.index)}`);
     });
   }
@@ -106,49 +160,164 @@ class ReaderView implements ReaderControls {
     this.native?.destroy();
     this.clearMediaSession();
     this.releaseWakeLock();
-    paintHighlight('tts-word', []);
+    this.annotator.destroy();
+    this.view?.destroy();
+    this.view = null;
+    this.playerRO?.disconnect();
     this.cleanups.forEach((c) => c());
+    this.root.classList.remove('notes-open', 'view-pages', 'view-text', 'is-playing');
+    const pdf = this.pdf;
+    this.pdf = null;
+    pdf?.destroy().catch(() => {});
   };
 
-  // ---------- rendering ----------
+  // ---------- views (real PDF pages / reflowed text) ----------
 
-  private renderText(): HTMLElement {
-    const article = h('article', { class: 'reader-text', lang: 'en' });
-    const { paras, sentences } = this.model;
-    let pi = 0;
-    const frag = document.createDocumentFragment();
-    const pages = new Map<number, HTMLElement>();
-    for (const p of paras) {
-      let section = pages.get(p.page);
-      if (!section) {
-        section = h('section', { class: 'page', 'data-page': p.page }, h('div', { class: 'page-marker' }, `Page ${p.page}`));
-        pages.set(p.page, section);
-        frag.append(section);
-      }
-      const pe = h('p', { 'data-p': pi++ });
-      let cursor = 0;
-      for (let k = 0; k < p.sentenceCount; k++) {
-        const s = sentences[p.firstSentence + k];
-        if (s.start > cursor) pe.append(p.text.slice(cursor, s.start));
-        const se = h('span', { class: 's', 'data-s': s.index }, s.text);
-        this.sentenceEls[s.index] = se;
-        pe.append(se);
-        cursor = s.end;
-      }
-      if (cursor < p.text.length) pe.append(p.text.slice(cursor));
-      this.paraEls.push(pe);
-      section.append(pe);
+  /** Page view needs the stored text positions (and the PDF itself). */
+  private canShowPages(): boolean {
+    return (this.text.geom ?? 0) >= GEOMETRY_VERSION && this.text.pages.every((p) => p.w && p.h);
+  }
+
+  private ensurePdf(): Promise<PDFDocumentProxy | null> {
+    if (this.pdf) return Promise.resolve(this.pdf);
+    if (!this.pdfLoading) {
+      this.pdfLoading = (async () => {
+        try {
+          const file = await getFile(this.meta.id);
+          if (!file) return null;
+          const pdf = await openPdf(await file.blob.arrayBuffer());
+          if (this.disposed) {
+            pdf.destroy().catch(() => {});
+            return null;
+          }
+          this.pdf = pdf;
+          return pdf;
+        } catch (e) {
+          console.warn('[reader] could not open the PDF', e);
+          return null;
+        } finally {
+          this.pdfLoading = null;
+        }
+      })();
     }
-    if (paras.length === 0) {
-      frag.append(h('p', { class: 'muted' }, 'No readable text was found in this PDF.'));
+    return this.pdfLoading;
+  }
+
+  async setView(kind: 'pages' | 'text', remember = true) {
+    let next: DocView | null = null;
+    if (kind === 'pages' && this.canShowPages()) {
+      const pdf = await this.ensurePdf();
+      if (this.disposed) return;
+      if (pdf) {
+        next = new PageView(pdf, this.text, this.model, this.geo, settings().pageZoom, (z) => updateSettings({ pageZoom: z }));
+      } else {
+        toast('The original PDF could not be opened, so the text view is shown instead.', 6000);
+      }
     }
-    article.append(frag);
-    return article;
+    if (!next) {
+      kind = 'text';
+      next = new TextView(this.model);
+    }
+    this.annotator?.detach();
+    this.view?.destroy();
+    this.view = next;
+    this.main.querySelector('.notice')?.toggleAttribute('hidden', kind !== 'text');
+    this.root.classList.toggle('view-pages', kind === 'pages');
+    this.root.classList.toggle('view-text', kind === 'text');
+    this.main.append(next.el);
+    next.mounted?.();
+    if (remember) updateSettings({ view: kind });
+    this.viewBtn.replaceChildren(icon(kind === 'pages' ? 'text' : 'pages'));
+    this.viewBtn.setAttribute('aria-label', kind === 'pages' ? 'Switch to text view' : 'Switch to page view');
+    this.viewBtn.title = kind === 'pages' ? 'Text view' : 'Page view';
+    this.annotator.attach(next);
+    next.setAnnotations(this.annotator.list);
+    next.setActiveSentence(this.narrator.index);
+    // Wait a frame so sizes are known, then go to the reading position
+    // (a document that has not been started opens at the very top: the cover).
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    if (this.view !== next) return;
+    if (this.narrator.index === 0) window.scrollTo(0, 0);
+    else next.scrollToSentence(this.narrator.index, 'instant' as ScrollBehavior);
+  }
+
+  // ---------- highlights & notes ----------
+
+  private onAnnotations(list: Annotation[]) {
+    this.view?.setAnnotations(list);
+    this.notes.render(list);
+    const badge = this.notesBtn.querySelector('.count');
+    if (badge) {
+      badge.textContent = list.length ? String(list.length) : '';
+      badge.toggleAttribute('hidden', list.length === 0);
+    }
+  }
+
+  private toggleNotes(open?: boolean, remember = true) {
+    const on = open ?? !this.root.classList.contains('notes-open');
+    this.root.classList.toggle('notes-open', on);
+    this.notesBtn.setAttribute('aria-pressed', String(on));
+    if (remember) updateSettings({ notesOpen: on });
+  }
+
+  private jumpTo(a: Annotation) {
+    const r = a.ranges[0];
+    if (!r || !this.view) return;
+    this.view.scrollToRange(r, 'smooth');
+    if (window.innerWidth < 1100) this.toggleNotes(false, false);
+  }
+
+  private async exportPdf(mode: 'save' | 'share') {
+    const list = this.annotator.list;
+    if (list.length === 0) return toast('There are no highlights to export yet.');
+    toast('Creating your PDF with highlights…', 2500);
+    try {
+      const [file, pdf] = await Promise.all([getFile(this.meta.id), this.ensurePdf()]);
+      if (!file || !pdf) throw new Error('The original PDF is not available');
+      const bytes = await exportHighlightedPdf(await file.blob.arrayBuffer(), pdf, this.geo, list);
+      const name = `${this.meta.title} (highlighted).pdf`;
+      if (mode === 'share') {
+        const where = await shareFile(bytes, name, 'application/pdf', this.meta.title);
+        if (where) toast(`Saved to ${where}.`, 6000);
+      } else {
+        toast(`Saved “${name}” to ${await saveFile(bytes, name, 'application/pdf')}.`, 7000);
+      }
+    } catch (e) {
+      console.error(e);
+      toast(e instanceof ProtectedPdfError
+        ? `${e.message} You can still export your notes as text.`
+        : `The PDF could not be exported: ${(e as Error).message}`, 8000);
+    }
+  }
+
+  private async exportNotes(mode: 'save' | 'share') {
+    const list = this.annotator.list;
+    if (list.length === 0) return toast('There are no notes to export yet.');
+    const bytes = new TextEncoder().encode(notesMarkdown(this.meta.title, list));
+    const name = `${this.meta.title} - notes.md`;
+    try {
+      if (mode === 'share') {
+        const where = await shareFile(bytes, name, 'text/markdown', `Notes: ${this.meta.title}`);
+        if (where) toast(`Saved to ${where}.`, 6000);
+      } else {
+        toast(`Saved “${name}” to ${await saveFile(bytes, name, 'text/markdown')}.`, 7000);
+      }
+    } catch (e) {
+      toast(`The notes could not be exported: ${(e as Error).message}`, 8000);
+    }
   }
 
   private build() {
     const settingsBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Reading settings' }, icon('settings'));
     settingsBtn.onclick = () => openSettings(this);
+    this.viewBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Switch view' }, icon('text'));
+    this.viewBtn.onclick = () => {
+      if (!this.canShowPages()) return toast('Page view is not available for this document.');
+      this.setView(this.view?.kind === 'pages' ? 'text' : 'pages');
+    };
+    this.notesBtn = h('button', { class: 'icon-btn with-count', type: 'button', 'aria-label': 'Notes and highlights', 'aria-pressed': 'false' },
+      icon('note'), h('span', { class: 'count', hidden: true }));
+    this.notesBtn.onclick = () => this.toggleNotes();
 
     const n = this.model.sentences.length;
     this.slider = h('input', {
@@ -202,17 +371,20 @@ class ReaderView implements ReaderControls {
         h('a', { href: '#/', class: 'icon-btn', 'aria-label': 'Back to library' }, icon('back')),
         h('h1', { class: 'doc-title' }, this.meta.title),
         h('div', { class: 'spacer' }),
+        this.viewBtn,
+        this.notesBtn,
         settingsBtn,
       ),
-      h('main', { class: 'reader' },
+      this.main = h('main', { class: 'reader' },
         this.meta.ocrPages > 0
-          ? h('div', { class: 'notice' }, `${this.meta.ocrPages} page(s) were recognised with OCR, so some words may be wrong.`)
+          ? h('div', { class: 'notice', hidden: true }, `${this.meta.ocrPages} page(s) were recognised with OCR, so some words may be wrong.`)
           : null,
-        this.article,
       ),
-      this.chip,
       player,
     );
+    // The notes panel sits between the top bar and the audio bar.
+    this.playerRO = new ResizeObserver(() => this.root.style.setProperty('--player-h', `${player.offsetHeight}px`));
+    this.playerRO.observe(player);
   }
 
   private bindEvents() {
@@ -220,27 +392,6 @@ class ReaderView implements ReaderControls {
       t.addEventListener(type, fn, opts);
       this.cleanups.push(() => t.removeEventListener(type, fn, opts));
     };
-
-    // "Read from here": tapping a sentence (without selecting text) offers a chip.
-    on(this.article, 'click', (e: MouseEvent) => {
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed) return;
-      const se = (e.target as Element).closest?.('.s') as HTMLElement | null;
-      if (!se) return this.hideChip();
-      const idx = Number(se.dataset.s);
-      this.chip.hidden = false;
-      this.chip.dataset.s = String(idx);
-      const cw = this.chip.offsetWidth || 180;
-      this.chip.style.left = Math.max(8, Math.min(window.innerWidth - cw - 8, e.clientX - cw / 2)) + 'px';
-      this.chip.style.top = Math.max(80, e.clientY - 70) + 'px';
-    });
-    this.chip.onclick = () => {
-      const idx = Number(this.chip.dataset.s);
-      this.hideChip();
-      this.narrator.seek(idx);
-      if (!this.narrator.playing) this.togglePlay();
-    };
-    on(window, 'scroll', () => this.hideChip(), { passive: true });
 
     // Don't auto-scroll while the reader's finger or pen is on the screen.
     const down = () => { this.touching = true; if (this.touchTimer) clearTimeout(this.touchTimer); };
@@ -275,13 +426,12 @@ class ReaderView implements ReaderControls {
 
   // ---------- narrator callbacks ----------
 
+  private shown = -1;
+
   private showSentence(i: number) {
-    const el = this.sentenceEls[i];
-    if (this.active !== el) {
-      this.active?.classList.remove('active');
-      el?.classList.add('active');
-      this.active = el ?? null;
-      paintHighlight('tts-word', []);
+    if (this.shown !== i) {
+      this.shown = i;
+      this.view?.setActiveSentence(i);
       if (settings().autoScroll && this.narrator.playing) this.followSentence(i);
     }
     this.slider.value = String(i);
@@ -290,10 +440,7 @@ class ReaderView implements ReaderControls {
   }
 
   private showWord(i: number, start: number, end: number) {
-    const el = this.sentenceEls[i];
-    if (!el) return;
-    const r = rangeForOffsets(el, start, end);
-    paintHighlight('tts-word', r ? [r] : []);
+    this.view?.setActiveWord(i, start, end);
   }
 
   private problem: HTMLElement | null = null;
@@ -321,7 +468,7 @@ class ReaderView implements ReaderControls {
       if (settings().autoScroll) this.followSentence(this.narrator.index);
     } else {
       this.releaseWakeLock();
-      paintHighlight('tts-word', []);
+      this.view?.clearWord();
     }
   }
 
@@ -425,27 +572,18 @@ class ReaderView implements ReaderControls {
   }
 
   private followSentence(i: number) {
-    if (this.touching) return;
+    if (this.touching || this.annotator?.isOpen) return;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return; // never move text out from under a selection
-    const el = this.sentenceEls[i];
-    if (!el) return;
-    const r = el.getBoundingClientRect();
+    const r = this.view?.sentenceRect(i);
+    if (!r) return;
     const top = 80;
     const bottom = window.innerHeight - 170;
     if (r.top < top || r.bottom > bottom - (bottom - top) * 0.25) this.scrollToSentence(i, 'smooth');
   }
 
   private scrollToSentence(i: number, behavior: ScrollBehavior) {
-    const el = this.sentenceEls[i];
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const y = window.scrollY + r.top - (window.innerHeight - 170) * 0.3;
-    window.scrollTo({ top: Math.max(0, y), behavior });
-  }
-
-  private hideChip() {
-    this.chip.hidden = true;
+    this.view?.scrollToSentence(i, behavior);
   }
 
   private savePosition(now: boolean) {
