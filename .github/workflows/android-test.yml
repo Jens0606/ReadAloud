@@ -68,16 +68,4 @@ jobs:
             grep -q PASSED result.txt
       - name: Show test results
         if: always()
-        working-directory: android
-        run: |
-          for f in $(find app/build/outputs/androidTest-results -name "*.xml" 2>/dev/null); do
-            python3 - "$f" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          r = ET.parse(sys.argv[1]).getroot()
-          print("tests", r.get("tests"), "failures", r.get("failures"), "errors", r.get("errors"))
-          for c in r.iter("testcase"):
-              bad = c.find("failure") if c.find("failure") is not None else c.find("error")
-              print(("FAIL " if bad is not None else "ok   ") + c.get("classname").split(".")[-1] + "." + c.get("name"), c.get("time"))
-              if bad is not None: print((bad.text or "")[:3000])
-          PY
-          done
+        run: python3 scripts/show-android-results.py android/app/build/outputs/androidTest-results

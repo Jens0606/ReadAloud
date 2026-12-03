@@ -266,6 +266,13 @@ class Preparer extends EventTarget {
         if (isApp) {
           await nativePrep.init().catch((e) => console.warn('[prep] native service unavailable', e));
           if (this.native) {
+            // Coming from an earlier version: the voice's small style file may
+            // still be missing on the native side although the model is there.
+            const v = await findVoice(settings().builtinVoice);
+            if (v?.style) {
+              const r = await Prep.voiceReady({ voice: v.style }).catch(() => null);
+              if (r && r.model && !r.voice) await engine.load(v.id).catch(() => {});
+            }
             // Jobs queued by an earlier version of the app move to the service.
             for (const j of await this.web.queued()) {
               this.web.forget(j.docId);

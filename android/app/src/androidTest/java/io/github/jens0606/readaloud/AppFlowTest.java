@@ -67,7 +67,7 @@ public class AppFlowTest {
         String v = null;
         while (System.currentTimeMillis() < end) {
             v = eval("var r=(" + expr + ");return r?(typeof r==='string'?r:JSON.stringify(r)):null;");
-            if (v != null && !"null".equals(v) && !v.contains("JSERR")) return v;
+            if (v != null && !"null".equals(v) && !v.contains("JSERR")) return decode(v);
             Thread.sleep(500);
         }
         String page = eval("return document.body?document.body.innerText.slice(0,600):'no body'");
@@ -117,7 +117,7 @@ public class AppFlowTest {
             // ---- open it: real PDF pages are drawn ----
             click(".card .card-title");
             waitFor("the PDF page to be drawn", "document.querySelector('.pv-page.drawn canvas') && document.querySelector('.pv-page.drawn canvas').width", 60_000);
-            assertEquals("\"builtin\"", waitFor("natural voice selected", "(function(){var s=document.querySelector('.player');return s?'builtin':null})()", 5_000));
+            waitFor("the audio bar", "!!document.querySelector('.player')", 10_000);
 
             // ---- listen: the stored clips play one after another ----
             // (make sure the natural voices are the active engine)
@@ -144,7 +144,7 @@ public class AppFlowTest {
             String saved = waitFor("the export", "window.__x", 20_000);
             System.out.println("READALOUD export: " + saved);
             assertTrue(saved, saved.contains("Downloads"));
-            String uri = saved.replaceAll(".*\"uri\":\"([^\"]+)\".*", "$1").replace("\\/", "/");
+            String uri = new org.json.JSONObject(saved).getString("uri");
             ContentResolver cr = current().getContentResolver();
             try (Cursor c = cr.query(Uri.parse(uri), new String[] {MediaStore.MediaColumns.SIZE}, null, null, null)) {
                 assertTrue(c != null && c.moveToFirst());
@@ -171,6 +171,16 @@ public class AppFlowTest {
             assertEquals("done", Prep.get(after).core.statuses().get(0).state);
             String again = waitFor("the stored audio after the restart", "/Audio ready/.test(document.querySelector('.card .prep').textContent)", 30_000);
             System.out.println("READALOUD after crash: audio still ready: " + again);
+        }
+    }
+
+    /** evaluateJavascript returns JSON: turn a JSON string back into its text. */
+    private static String decode(String v) {
+        try {
+            Object o = new org.json.JSONTokener(v).nextValue();
+            return o instanceof String ? (String) o : v;
+        } catch (Exception e) {
+            return v;
         }
     }
 
