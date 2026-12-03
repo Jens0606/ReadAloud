@@ -1,15 +1,21 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// GitHub Pages serves the site from https://<user>.github.io/ReadAloud/
-const base = process.env.BASE_PATH ?? '/ReadAloud/';
-
-export default defineConfig({
+// GitHub Pages serves the site from https://<user>.github.io/ReadAloud/.
+// `vite build --mode app` builds the Android app instead (served at / inside
+// the app, no service worker, voice files downloaded from the website).
+export default defineConfig(({ mode }) => {
+  const app = mode === 'app';
+  const base = app ? '/' : (process.env.BASE_PATH ?? '/ReadAloud/');
+  return {
   base,
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1500, outDir: app ? 'dist-app' : 'dist' },
+  define: {
+    'import.meta.env.VITE_VOICES_BASE': JSON.stringify(app ? 'https://jens0606.github.io/ReadAloud/voices/' : ''),
+  },
   // Workers load parts of the voice engine on demand.
   worker: { format: 'es' },
-  plugins: [
+  plugins: app ? [] : [
     VitePWA({
       strategies: 'injectManifest',
       srcDir: 'src',
@@ -39,4 +45,5 @@ export default defineConfig({
     }),
   ],
   test: { environment: 'node' },
-} as any);
+  } as any;
+});

@@ -4,6 +4,7 @@ import type { ExtractProgress } from '../extract';
 import type { DocMeta } from '../types';
 import { confirmDialog, menu, promptDialog } from './dialogs';
 import { h, icon, relativeTime, toast } from './dom';
+import { isApp } from '../platform';
 
 export async function renderLibrary(root: HTMLElement) {
   const fileInput = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, hidden: true });
@@ -17,6 +18,10 @@ export async function renderLibrary(root: HTMLElement) {
     h('header', { class: 'topbar' },
       h('h1', { class: 'brand' }, icon('book'), 'ReadAloud'),
       h('div', { class: 'spacer' }),
+      isApp ? null : h('a', {
+        class: 'btn', href: 'https://github.com/Jens0606/ReadAloud/releases/latest/download/ReadAloud.apk',
+        title: 'Download the Android app (instant reading with your tablet’s voices)',
+      }, 'Get the Android app'),
       addBtn,
       fileInput,
     ),

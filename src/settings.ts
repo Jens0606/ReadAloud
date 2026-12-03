@@ -1,6 +1,9 @@
 import { getSetting, setSetting } from './db';
+import { isApp } from './platform';
 
-export type EngineKind = 'builtin' | 'device';
+/** builtin = ReadAloud's own voices; device = browser speech (website);
+ *  native = the tablet's speech engine (Android app). */
+export type EngineKind = 'builtin' | 'device' | 'native';
 
 export interface Settings {
   rate: number;
@@ -10,10 +13,19 @@ export interface Settings {
   builtinVoice: string | null;
   /** Device (Web Speech) voice. */
   voiceURI: string | null;
+  /** Tablet speech engine voice name (Android app). */
+  nativeVoice: string | null;
   autoScroll: boolean;
 }
 
-const DEFAULTS: Settings = { rate: 1, engine: 'builtin', builtinVoice: null, voiceURI: null, autoScroll: true };
+const DEFAULTS: Settings = {
+  rate: 1,
+  engine: isApp ? 'native' : 'builtin',
+  builtinVoice: null,
+  voiceURI: null,
+  nativeVoice: null,
+  autoScroll: true,
+};
 
 let current: Settings = { ...DEFAULTS };
 const listeners = new Set<(s: Settings) => void>();
@@ -21,6 +33,9 @@ const listeners = new Set<(s: Settings) => void>();
 export async function loadSettings(): Promise<Settings> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
   current = { ...DEFAULTS, ...saved };
+  // Browser speech is not available in the app, the tablet engine not on the website.
+  if (isApp && current.engine === 'device') current.engine = 'native';
+  if (!isApp && current.engine === 'native') current.engine = 'builtin';
   return current;
 }
 

@@ -1,0 +1,17 @@
+name: Keep app signing key
+
+# GitHub deletes Actions cache entries that are not used for 7 days. The
+# Android signing key lives in the cache, so touch it twice a week.
+on:
+  schedule:
+    - cron: '17 3 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: .signing
+          key: android-signing-key-v1

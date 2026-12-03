@@ -1,6 +1,7 @@
 import './styles.css';
 import { requestPersistence } from './db';
 import { loadSettings } from './settings';
+import { isApp } from './platform';
 import { renderLibrary } from './ui/library';
 import { renderReader, type Dispose } from './ui/reader';
 
@@ -25,7 +26,7 @@ requestPersistence();
 // Service worker: offline support, and the headers that let the voice engine
 // use all processor cores. The first time it takes control, reload once so
 // the page runs with those headers.
-if ('serviceWorker' in navigator && location.hostname !== '') {
+if ('serviceWorker' in navigator && !isApp) {
   const base = import.meta.env.BASE_URL;
   navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch((e) => console.warn('SW', e));
   navigator.serviceWorker.addEventListener('controllerchange', () => {

@@ -10,9 +10,14 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "fetch-voices": "node scripts/fetch-voices.mjs"
+    "fetch-voices": "node scripts/fetch-voices.mjs",
+    "build:app": "node scripts/copy-assets.mjs && tsc --noEmit && vite build --mode app && node scripts/strip-app.mjs && cap sync android"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor/android": "^8.3.7",
+    "@capacitor/core": "^8.3.7",
     "@diffusionstudio/piper-wasm": "^1.0.0",
     "idb": "^8.0.4",
     "onnxruntime-web": "^1.22.0",
@@ -21,6 +26,7 @@
     "tesseract.js": "^6.0.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.3.7",
     "@tesseract.js-data/eng": "^1.0.0",
     "@types/node": "^22.20.7",
     "typescript": "^5.9.3",

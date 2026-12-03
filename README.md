@@ -8,18 +8,29 @@ An audiobook-style PDF reader for your tablet. Add a PDF and ReadAloud turns it 
 
 ---
 
-## Install on an Android tablet (Samsung Galaxy Tab)
+## Install the Android app (recommended)
 
-1. Open **Chrome** on the tablet.
-2. Go to **https://jens0606.github.io/ReadAloud/**
-3. Tap the **⋮** menu (three dots, top right of Chrome).
-4. Tap **Add to home screen** and then **Install** (on some versions it is called **Install app**).
-5. A ReadAloud icon appears on your home screen. Open it from there and it runs full screen like a normal app.
+The app reads aloud **instantly** with your tablet's own voices.
 
-> Install support (full screen, works offline) is completed in Stage 5. Until then, "Add to home screen" creates a shortcut.
+1. On the tablet, open this link in Chrome: **https://github.com/Jens0606/ReadAloud/releases/latest/download/ReadAloud.apk** (or tap **Get the Android app** on the website).
+2. Chrome downloads `ReadAloud.apk`. Tap **Open** when the download finishes (or find it in **My Files → Downloads**).
+3. Android asks whether Chrome may install apps: tap **Settings**, switch on **Allow from this source**, then go back.
+4. Tap **Install**. If Google Play Protect asks, tap **More details → Install anyway** (the app is not from the Play Store, so Google does not know it yet).
+5. Open **ReadAloud** from your home screen.
+
+**Updating:** download the same link again and install it over the old one. Your documents stay.
+
+> The app and the website keep separate libraries, so add your PDFs again in the app.
+
+## Or use the website
+
+1. Open **Chrome** and go to **https://jens0606.github.io/ReadAloud/**
+2. Tap the **⋮** menu → **Add to home screen** → **Install**.
 
 ### Voices
-ReadAloud has **built-in voices** (recommended). The first time you press ▶ it asks you to download one voice (natural voices: about 350 MB once on tablets with a capable graphics chip, otherwise about 100 MB). After that the voice is stored on the tablet and works offline. These voices do not depend on the tablet's text-to-speech settings, which on newer Samsung tablets often do not work in Chrome.
+In the **Android app**, ReadAloud uses your tablet's own speech engine (instant). Install more voices from ⚙ Settings → Install more voices.
+
+ReadAloud also has **built-in natural voices**. The first time you press ▶ it asks you to download one voice (natural voices: about 350 MB once on tablets with a capable graphics chip, otherwise about 100 MB). After that the voice is stored on the tablet and works offline. These voices do not depend on the tablet's text-to-speech settings, which on newer Samsung tablets often do not work in Chrome.
 
 You can also switch to **Tablet voices** in ⚙ Settings to use the Android text-to-speech engine. There is a "Voice not working?" checker there.
 

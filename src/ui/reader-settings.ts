@@ -4,11 +4,14 @@ import type { EngineKind } from '../settings';
 import type { PiperNarrator } from '../tts/piper-narrator';
 import { builtinVoiceList } from './voice-setup';
 import * as builtinModule from '../tts/builtin';
+import { isApp } from '../platform';
+import { nativeVoiceLabel, nativeVoices, openVoiceInstall, type NativeNarrator } from '../tts/native-narrator';
 
 /** What the settings sheet can control in the reader. */
 export interface ReaderControls {
   device: Narrator;
   builtin: PiperNarrator;
+  native: NativeNarrator | null;
   narrator: NarratorLike;
   setEngine(kind: EngineKind): void;
   setBuiltinVoice(id: string): void;
@@ -55,10 +58,54 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
     input.onchange = () => { if (input.checked) { ctrl.setEngine(kind); showEngine(); } };
     return h('label', { class: 'radio-row' }, input, h('span', {}, h('strong', {}, title), h('small', {}, desc)));
   };
-  engineSection.append(
-    radio('builtin', 'Built-in voices (recommended)', 'Natural voices that come with ReadAloud. Work on any tablet, offline, and keep reading with the screen off.'),
-    radio('device', 'Tablet voices', 'The text-to-speech voices installed on your tablet (Samsung / Google). On some Samsung tablets these do not work in Chrome.'),
-  );
+  if (isApp) {
+    engineSection.append(
+      radio('native', 'Tablet voices (recommended)', 'Your tablet’s own speech engine. Starts instantly and works offline.'),
+      radio('builtin', 'Natural voices', 'More human-sounding voices that come with ReadAloud, but each sentence takes a moment to prepare.'),
+    );
+  } else {
+    engineSection.append(
+      radio('builtin', 'Built-in voices (recommended)', 'Natural voices that come with ReadAloud. Work on any tablet, offline, and keep reading with the screen off.'),
+      radio('device', 'Tablet voices', 'The text-to-speech voices installed on your tablet (Samsung / Google). On some Samsung tablets these do not work in Chrome.'),
+    );
+  }
+
+  // ----- Tablet speech engine (Android app) -----
+  const nativeSection = h('section', {}, h('h3', {}, 'Tablet voice'));
+  if (isApp && ctrl.native) {
+    const nat = ctrl.native;
+    const sel = h('select', { class: 'select', 'aria-label': 'Tablet voice' });
+    const fillNative = async () => {
+      const voices = await nativeVoices(true);
+      sel.replaceChildren(h('option', { value: '' }, 'Tablet default voice'));
+      for (const g of groupVoices(voices as unknown as SpeechSynthesisVoice[])) {
+        const og = h('optgroup', { label: `${g.label} (${g.voices.length})` });
+        for (const v of g.voices) og.append(h('option', { value: v.name }, nativeVoiceLabel(v as any)));
+        sel.append(og);
+      }
+      sel.value = nat.voiceName ?? '';
+    };
+    sel.onchange = () => {
+      const name = sel.value || null;
+      nat.setVoice(name);
+      updateSettings({ nativeVoice: name });
+    };
+    const test = h('button', { class: 'btn', type: 'button' }, 'Test voice');
+    test.onclick = async () => {
+      if (ctrl.narrator.playing) return toast('Pause the reading first to test a voice.');
+      const { TextToSpeech } = await import('@capacitor-community/text-to-speech');
+      const voices = await nativeVoices();
+      const i = nat.voiceName ? voices.findIndex((v) => v.name === nat.voiceName) : -1;
+      TextToSpeech.speak({ text: 'Hello! This is how I will read your documents.', lang: i >= 0 ? voices[i].lang : 'en-GB', voice: i >= 0 ? i : undefined, rate: nat.rate })
+        .catch((e) => toast(`The voice did not work: ${e?.message ?? e}`));
+    };
+    const more = h('button', { class: 'btn', type: 'button' }, 'Install more voices');
+    more.onclick = () => openVoiceInstall();
+    nativeSection.append(sel, h('div', { class: 'row' }, test, more),
+      h('p', { class: 'hint' }, 'Voices marked “online” need internet and send the text being read to the voice provider (e.g. Google). Choose another voice for confidential documents. “Install more voices” opens the Android voice settings, where you can download more (for example English (UK) or English (South Africa)). Come back here afterwards.'));
+    await fillNative();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fillNative(); });
+  }
   const builtinSection = h('section', {}, h('h3', {}, 'Built-in voices'));
   builtinSection.append(await builtinVoiceList((id) => ctrl.setBuiltinVoice(id)));
   const { engine } = builtinModule;
@@ -205,14 +252,16 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
     h('p', { class: 'hint' }, 'Samsung voices may appear in the list but are blocked for Chrome on newer Samsung software. If one fails, ReadAloud automatically falls back to your tablet’s default voice.'),
   );
 
-  const deviceParts = [voiceSection, trouble, help];
+  const deviceParts = isApp ? [] : [voiceSection, trouble, help];
+  if (isApp) [voiceSection, trouble, help].forEach((p) => (p.hidden = true));
   const showEngine = () => {
+    nativeSection.hidden = !(isApp && settings().engine === 'native');
     const dev = settings().engine === 'device';
-    builtinSection.hidden = dev;
+    builtinSection.hidden = settings().engine !== 'builtin';
     deviceParts.forEach((p) => (p.hidden = !dev));
   };
   showEngine();
-  body.append(engineSection, builtinSection, voiceSection, trouble, followSection, help);
+  body.append(engineSection, nativeSection, builtinSection, voiceSection, trouble, followSection, help);
   openSheet('Reading settings', body, () => {
     if (speechSupported()) speechSynthesis.removeEventListener('voiceschanged', onVoices);
   });

@@ -5,3 +5,4 @@ public/ocr
 .DS_Store
 public/tts
 public/voices
+dist-app

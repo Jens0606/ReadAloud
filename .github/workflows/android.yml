@@ -1,0 +1,70 @@
+name: Build Android app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      # The app must always be signed with the same key, or Android refuses
+      # updates. The key is generated once and kept in this repository's
+      # private Actions cache (not in the code). keep-signing-key.yml touches
+      # the cache regularly so GitHub never evicts it.
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: .signing
+          key: android-signing-key-v1
+      - name: Create signing key (first build only)
+        run: |
+          if [ ! -f .signing/readaloud.keystore ]; then
+            mkdir -p .signing
+            openssl rand -hex 24 > .signing/password
+            keytool -genkeypair -keystore .signing/readaloud.keystore -alias readaloud \
+              -keyalg RSA -keysize 2048 -validity 20000 \
+              -storepass "$(cat .signing/password)" -keypass "$(cat .signing/password)" \
+              -dname "CN=ReadAloud"
+          fi
+          echo "READALOUD_KEYSTORE=$PWD/.signing/readaloud.keystore" >> "$GITHUB_ENV"
+          echo "::add-mask::$(cat .signing/password)"
+          echo "READALOUD_KEYSTORE_PASSWORD=$(cat .signing/password)" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm test
+      - name: Build the web app for Android
+        run: npm run build:app
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+      - run: cp android/app/build/outputs/apk/release/app-release.apk ReadAloud.apk
+      - name: Publish as the latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-v1.0.${{ github.run_number }}
+          name: ReadAloud app 1.0.${{ github.run_number }}
+          make_latest: true
+          files: ReadAloud.apk
+          body: |
+            Android app for ReadAloud. Download **ReadAloud.apk** on your tablet and open it to install or update.
+            Always-current link: https://github.com/${{ github.repository }}/releases/latest/download/ReadAloud.apk

@@ -19,7 +19,8 @@ export interface BuiltinVoice {
 export const VOICE_CACHE = 'readaloud-voices-v1';
 const BASE = import.meta.env.BASE_URL;
 const ttsBase = () => new URL(BASE + 'tts/', location.href).href;
-export const voicesBase = () => new URL(BASE + 'voices/', location.href).href;
+// In the Android app, voice files are downloaded from the website.
+export const voicesBase = () => (import.meta.env.VITE_VOICES_BASE as string) || new URL(BASE + 'voices/', location.href).href;
 /** Size of the shared Piper engine files (phonemizer + ONNX runtime), downloaded once. */
 export const ENGINE_BYTES = 30_000_000;
 /** Size of the shared Kokoro model + runtime, downloaded once. The

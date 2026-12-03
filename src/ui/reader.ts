@@ -5,6 +5,9 @@ import { isInstalled } from '../tts/builtin';
 import { PiperNarrator } from '../tts/piper-narrator';
 import type { EngineKind } from '../settings';
 import { voiceSetupDialog } from './voice-setup';
+import { NativeNarrator } from '../tts/native-narrator';
+import { isApp } from '../platform';
+import { KeepAwake } from '@capacitor-community/keep-awake';
 import { buildModel, type TextModel } from '../textmodel';
 import type { DocMeta } from '../types';
 import { loadVoices, pickVoice, speechSupported } from '../voices';
@@ -30,6 +33,7 @@ export async function renderReader(root: HTMLElement, id: string): Promise<Dispo
 class ReaderView implements ReaderControls {
   device: Narrator;
   builtin: PiperNarrator;
+  native: NativeNarrator | null = null;
   narrator: NarratorLike;
   private sentenceEls: HTMLElement[] = [];
   private paraEls: HTMLElement[] = [];
@@ -67,12 +71,17 @@ class ReaderView implements ReaderControls {
     this.device = new Narrator(model, ev);
     this.builtin = new PiperNarrator(model, ev);
     this.builtin.voiceId = settings().builtinVoice;
+    if (isApp) {
+      this.native = new NativeNarrator(model, ev);
+      this.native.voiceName = settings().nativeVoice;
+    }
     const start = Math.min(meta.position, Math.max(0, model.sentences.length - 1));
-    for (const n of [this.device, this.builtin]) {
+    for (const n of [this.device, this.builtin, this.native]) {
+      if (!n) continue;
       n.rate = settings().rate;
       n.index = start;
     }
-    this.narrator = settings().engine === 'device' ? this.device : this.builtin;
+    this.narrator = this.narratorFor(settings().engine);
 
     this.article = this.renderText();
     this.chip = h('button', { class: 'read-here', type: 'button', hidden: true }, icon('play'), 'Read from here');
@@ -94,6 +103,7 @@ class ReaderView implements ReaderControls {
     this.savePosition(true);
     this.device.destroy();
     this.builtin.destroy();
+    this.native?.destroy();
     this.clearMediaSession();
     this.releaseWakeLock();
     paintHighlight('tts-word', []);
@@ -327,15 +337,21 @@ class ReaderView implements ReaderControls {
         if (!chosen) return;
         this.builtin.setVoice(chosen);
       }
-    } else if (!speechSupported()) {
+    } else if (this.narrator === this.device && !speechSupported()) {
       return this.showProblem('This browser cannot use the tablet voices. Switch to the built-in voices in ⚙ Settings.');
     }
     this.setupMediaSession();
     this.narrator.play();
   }
 
+  private narratorFor(kind: EngineKind): NarratorLike {
+    if (kind === 'native' && this.native) return this.native;
+    if (kind === 'device' && !isApp) return this.device;
+    return this.builtin;
+  }
+
   setEngine(kind: EngineKind) {
-    const next = kind === 'device' ? this.device : this.builtin;
+    const next = this.narratorFor(kind);
     if (next === this.narrator) return;
     const wasPlaying = this.narrator.playing;
     this.narrator.pause();
@@ -445,6 +461,10 @@ class ReaderView implements ReaderControls {
   }
 
   private async requestWakeLock() {
+    if (isApp) {
+      KeepAwake.keepAwake().catch(() => {});
+      return;
+    }
     try {
       if (this.wakeLock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
       this.wakeLock = await navigator.wakeLock.request('screen');
@@ -455,6 +475,7 @@ class ReaderView implements ReaderControls {
   }
 
   private releaseWakeLock() {
+    if (isApp) KeepAwake.allowSleep().catch(() => {});
     this.wakeLock?.release().catch(() => {});
     this.wakeLock = null;
   }
