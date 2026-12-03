@@ -146,7 +146,7 @@ class ReaderView implements ReaderControls {
 
     this.setView(this.canShowPages() ? settings().view : 'text', false).then(() => {
       if (this.disposed) return;
-      this.annotator.load();
+      this.annotator.load().catch((e) => console.warn('[reader] could not load highlights', e));
       if (meta.position > 0) toast(`Resuming on page ${this.pageOf(this.narrator.index)}`);
     });
   }
@@ -203,16 +203,19 @@ class ReaderView implements ReaderControls {
     return this.pdfLoading;
   }
 
-  async setView(kind: 'pages' | 'text', remember = true) {
+  async setView(kind: 'pages' | 'text', remember = true): Promise<void> {
     let next: DocView | null = null;
     if (kind === 'pages' && this.canShowPages()) {
       const pdf = await this.ensurePdf();
       if (this.disposed) return;
       if (pdf) {
-        next = new PageView(pdf, this.text, this.model, this.geo, settings().pageZoom, (z) => updateSettings({ pageZoom: z }));
-      } else {
-        toast('The original PDF could not be opened, so the text view is shown instead.', 6000);
+        try {
+          next = new PageView(pdf, this.text, this.model, this.geo, settings().pageZoom, (z) => updateSettings({ pageZoom: z }));
+        } catch (e) {
+          console.warn('[reader] page view failed', e);
+        }
       }
+      if (!next) toast('The pages of this PDF could not be shown, so the text view is used instead.', 6000);
     }
     if (!next) {
       kind = 'text';
@@ -225,7 +228,17 @@ class ReaderView implements ReaderControls {
     this.root.classList.toggle('view-pages', kind === 'pages');
     this.root.classList.toggle('view-text', kind === 'text');
     this.main.append(next.el);
-    next.mounted?.();
+    try {
+      next.mounted?.();
+    } catch (e) {
+      console.warn('[reader] page view failed to start', e);
+      if (kind === 'pages') {
+        next.destroy();
+        this.view = null;
+        toast('The pages of this PDF could not be shown, so the text view is used instead.', 6000);
+        return this.setView('text', false);
+      }
+    }
     if (remember) updateSettings({ view: kind });
     this.viewBtn.replaceChildren(icon(kind === 'pages' ? 'text' : 'pages'));
     this.viewBtn.setAttribute('aria-label', kind === 'pages' ? 'Switch to text view' : 'Switch to page view');
