@@ -40,6 +40,10 @@ export function prepSettingsSection(): HTMLElement {
   return section;
 }
 
+export function versionLine(): HTMLElement {
+  return h('p', { class: 'hint version' }, `ReadAloud ${isApp ? 'app' : 'website'} · version ${import.meta.env.VITE_BUILD ?? 'dev'}`);
+}
+
 export function openPrepSettings() {
-  openSheet('Audio preparation', h('div', { class: 'settings' }, prepSettingsSection()));
+  openSheet('Audio preparation', h('div', { class: 'settings' }, prepSettingsSection(), versionLine()));
 }

@@ -13,7 +13,6 @@ import io.github.jens0606.readaloud.prep.ClipStore;
 import io.github.jens0606.readaloud.prep.Downloader;
 import io.github.jens0606.readaloud.prep.PrepCore;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -22,8 +21,8 @@ import org.json.JSONObject;
 public class PrepPlugin extends Plugin implements PrepCore.Listener {
 
     private Prep prep;
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private final ExecutorService downloads = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = SafeExecutor.single();
+    private final ExecutorService downloads = SafeExecutor.single();
 
     @Override
     public void load() {

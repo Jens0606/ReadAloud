@@ -12,6 +12,12 @@ export default defineConfig(({ mode }) => {
   build: { target: 'es2022', chunkSizeWarningLimit: 1500, outDir: app ? 'dist-app' : 'dist' },
   define: {
     'import.meta.env.VITE_VOICES_BASE': JSON.stringify(app ? 'https://jens0606.github.io/ReadAloud/voices/' : ''),
+    // Shown in the settings so it is easy to tell which version is running.
+    'import.meta.env.VITE_BUILD': JSON.stringify(
+      (process.env.GITHUB_RUN_NUMBER ? `1.0.${process.env.GITHUB_RUN_NUMBER}` : 'dev') +
+        ` · ${new Date().toISOString().slice(0, 10)}` +
+        (process.env.GITHUB_SHA ? ` · ${process.env.GITHUB_SHA.slice(0, 7)}` : ''),
+    ),
   },
   // Workers load parts of the voice engine on demand.
   worker: { format: 'es' },

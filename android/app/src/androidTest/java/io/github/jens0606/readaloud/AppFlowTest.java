@@ -29,9 +29,12 @@ import org.junit.runner.RunWith;
  * the app survives its screen layer crashing.
  */
 @RunWith(AndroidJUnit4.class)
+@org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 public class AppFlowTest {
 
     private static final String PDF_BASE64 = "JVBERi0xLjQKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUgo+PgplbmRvYmoKMiAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjEgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iagozIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhLUJvbGQgL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YyIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKNCAwIG9iago8PAovQ29udGVudHMgOCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago1IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0F1dGhvciAoXChhbm9ueW1vdXNcKSkgL0NyZWF0aW9uRGF0ZSAoRDoyMDI2MTIwMzIwNDYwMyswMCcwMCcpIC9DcmVhdG9yIChcKHVuc3BlY2lmaWVkXCkpIC9LZXl3b3JkcyAoKSAvTW9kRGF0ZSAoRDoyMDI2MTIwMzIwNDYwMyswMCcwMCcpIC9Qcm9kdWNlciAoUmVwb3J0TGFiIFBERiBMaWJyYXJ5IC0gXChvcGVuc291cmNlXCkpIAogIC9TdWJqZWN0IChcKHVuc3BlY2lmaWVkXCkpIC9UaXRsZSAoQXBwIFRlc3QgTWVtbykgL1RyYXBwZWQgL0ZhbHNlCj4+CmVuZG9iago3IDAgb2JqCjw8Ci9Db3VudCAxIC9LaWRzIFsgNCAwIFIgXSAvVHlwZSAvUGFnZXMKPj4KZW5kb2JqCjggMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggMjYxCj4+CnN0cmVhbQpHYXQ9YjV1LDxPJjRRPVJgRXJaU1A7LEBHUVBAN0MoLkU6cUpcIlFpJyJiU1ZXT0hOJytzXjlAS0xXNm5POG8qPDshWkpNXkBmOW5FVyZFTiRYU0goZHQiKFtedCQvbmNfISJLPVtVMz5cXlEzYWw9bEE9USJLN2dWbmxcOig/QHJMWzNPbnAvazMoayJqYW1uUWYqKVdlVklTdEknOWI1SW9iM0NMImIrQW1DRDRGTVUrZzpIXiZdQ1lzMWMvNHJOLUtETlRqSXIoPS4sTDVsI1pUWUNCJiFPaixSNi4tKVFAZ1lgbi8sQnJBKSU9JD9APkBjQDVlP0JdITMtUGRTUj9kfj5lbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA5CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDA2MSAwMDAwMCBuIAowMDAwMDAwMTAyIDAwMDAwIG4gCjAwMDAwMDAyMDkgMDAwMDAgbiAKMDAwMDAwMDMyMSAwMDAwMCBuIAowMDAwMDAwNTI0IDAwMDAwIG4gCjAwMDAwMDA1OTIgMDAwMDAgbiAKMDAwMDAwMDg3MiAwMDAwMCBuIAowMDAwMDAwOTMxIDAwMDAwIG4gCnRyYWlsZXIKPDwKL0lEIApbPDFiYWU0ODA5NzQ0NjhjYmQyNzc0MjdjZTQ3YjFmNTBhPjwxYmFlNDgwOTc0NDY4Y2JkMjc3NDI3Y2U0N2IxZjUwYT5dCiUgUmVwb3J0TGFiIGdlbmVyYXRlZCBQREYgZG9jdW1lbnQgLS0gZGlnZXN0IChvcGVuc291cmNlKQoKL0luZm8gNiAwIFIKL1Jvb3QgNSAwIFIKL1NpemUgOQo+PgpzdGFydHhyZWYKMTI4MgolJUVPRgo=";
+
+    private static final String PDF2_BASE64 = "JVBERi0xLjQKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUgo+PgplbmRvYmoKMiAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjEgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iagozIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhLUJvbGQgL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YyIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKNCAwIG9iago8PAovQ29udGVudHMgOCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago1IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0F1dGhvciAoXChhbm9ueW1vdXNcKSkgL0NyZWF0aW9uRGF0ZSAoRDoyMDI2MTIwMzIxMTYyOCswMCcwMCcpIC9DcmVhdG9yIChcKHVuc3BlY2lmaWVkXCkpIC9LZXl3b3JkcyAoKSAvTW9kRGF0ZSAoRDoyMDI2MTIwMzIxMTYyOCswMCcwMCcpIC9Qcm9kdWNlciAoUmVwb3J0TGFiIFBERiBMaWJyYXJ5IC0gXChvcGVuc291cmNlXCkpIAogIC9TdWJqZWN0IChcKHVuc3BlY2lmaWVkXCkpIC9UaXRsZSAoTGl2ZSBSZWFkaW5nIE1lbW8pIC9UcmFwcGVkIC9GYWxzZQo+PgplbmRvYmoKNyAwIG9iago8PAovQ291bnQgMSAvS2lkcyBbIDQgMCBSIF0gL1R5cGUgL1BhZ2VzCj4+CmVuZG9iago4IDAgb2JqCjw8Ci9GaWx0ZXIgWyAvQVNDSUk4NURlY29kZSAvRmxhdGVEZWNvZGUgXSAvTGVuZ3RoIDQxMAo+PgpzdHJlYW0KR2F0PWYwaSxcQCY7QmxWTURrVGhNKm4hJCQ3W1NZO0JaW1pScDhpaWEiRTQ0T0ZQVHE3N10qSFdOdFUkbih0Yig1ImlpLEFEJEpsXEJmLW0tbTk3Ny0wLmJET0tHYjJVNXFpbz0zYWFnQjJZUGksJVV1ZUU9ZVFnQF4jXURhMlhRUC0nN0JALlM2TCwoRyI7VD86WWdiPGBpO2YvczNnbF06J3AlXVJJbUgydWdsQ2B1JC5gIjdcKW1nQ1pRSSlEdWUiTW1dbUYpP2pINFRiXldxIiZ1LCgnbU9dIkRwYGtnO00hN0UwMjwvIVtxPz5lJkkqKFxHLk0raF87UlpJP3E9WmxGXy5PbjZMQilyZHU2QW4vcGg+JkJBJzFkRTJkVE8zIWplcWNIaC9qVkdFOChjcXBxQUJmbVZXXTpwSmtuRV9EQE4zWWAnV2pETHJAKy8hPVtCaEchaGU0LXJdOilMZGgoP25uVm06Wi5ZIV9GbFZAO0A7VmIlUjRtMUd1YSFgLilWZ1E9Z25GaS5RLTZzazFJX1Jvfj5lbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA5CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDA2MSAwMDAwMCBuIAowMDAwMDAwMTAyIDAwMDAwIG4gCjAwMDAwMDAyMDkgMDAwMDAgbiAKMDAwMDAwMDMyMSAwMDAwMCBuIAowMDAwMDAwNTI0IDAwMDAwIG4gCjAwMDAwMDA1OTIgMDAwMDAgbiAKMDAwMDAwMDg3NiAwMDAwMCBuIAowMDAwMDAwOTM1IDAwMDAwIG4gCnRyYWlsZXIKPDwKL0lEIApbPDg2MTQwODA0ZWVlNzg4NDIzZTdjYTk1ZTM4NGE5ZmRjPjw4NjE0MDgwNGVlZTc4ODQyM2U3Y2E5NWUzODRhOWZkYz5dCiUgUmVwb3J0TGFiIGdlbmVyYXRlZCBQREYgZG9jdW1lbnQgLS0gZGlnZXN0IChvcGVuc291cmNlKQoKL0luZm8gNiAwIFIKL1Jvb3QgNSAwIFIKL1NpemUgOQo+PgpzdGFydHhyZWYKMTQzNQolJUVPRgo=";
 
     @Rule
     public GrantPermissionRule notifications = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS);
@@ -80,12 +83,25 @@ public class AppFlowTest {
         assertEquals("click " + selector, "\"ok\"", r);
     }
 
+    private void addPdf(String base64, String name) throws Exception {
+        eval("var b=atob('" + base64 + "');var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
+            + "var f=new File([u],'" + name + "',{type:'application/pdf'});var dt=new DataTransfer();dt.items.add(f);"
+            + "var inp=document.querySelector('input[type=file]');inp.files=dt.files;inp.dispatchEvent(new Event('change'));return 'ok';");
+    }
+
+    /** Taps (as a real tap would, with coordinates) the first element matching the selector that is on screen. */
+    private void tapVisible(String selector) throws Exception {
+        String r = eval("var els=document.querySelectorAll(" + quote(selector) + ");for(var i=0;i<els.length;i++){var b=els[i].getBoundingClientRect();"
+            + "if(b.top>90&&b.bottom<innerHeight-190&&b.width>30){els[i].dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:b.left+Math.min(20,b.width/2),clientY:b.top+b.height/2}));return 'ok';}}return 'none';");
+        assertEquals("tap " + selector, "\"ok\"", r);
+    }
+
     private static String quote(String s) {
         return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
     @Test
-    public void addPdf_prepareAudio_listen_export_andSurviveACrash() throws Exception {
+    public void a_addPdf_prepareAudio_listen_highlight_export_andSurviveACrash() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             // ---- the app starts and is the native app, with its plugins ----
             waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
@@ -97,9 +113,7 @@ public class AppFlowTest {
             System.out.println("READALOUD webview: " + eval("return navigator.userAgent"));
 
             // ---- add a PDF ----
-            eval("var b=atob('" + PDF_BASE64 + "');var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
-                + "var f=new File([u],'apptest.pdf',{type:'application/pdf'});var dt=new DataTransfer();dt.items.add(f);"
-                + "var inp=document.querySelector('input[type=file]');inp.files=dt.files;inp.dispatchEvent(new Event('change'));return 'ok';");
+            addPdf(PDF_BASE64, "apptest.pdf");
             waitFor("the document card", "document.querySelector('.card .card-title') && document.querySelector('.card .card-title').textContent", 60_000);
 
             // ---- choose Emma: the voice downloads natively, then preparation starts ----
@@ -142,6 +156,31 @@ public class AppFlowTest {
             assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
             click(".play-btn");
 
+            // ---- highlight a sentence on the page and export the PDF with it ----
+            tapVisible(".pv-page.drawn .pv-text span");
+            waitFor("the highlight popup", "(function(){var p=document.querySelector('.ann-pop');return p&&!p.hidden})()", 10_000);
+            click(".ann-pop .ann-dot[aria-label='Yellow highlight']");
+            waitFor("the highlight on the page", "document.querySelectorAll('.pv-ann.c-yellow').length", 10_000);
+            click(".icon-btn.with-count");
+            waitFor("the notes panel", "document.querySelector('.notes-open .note .note-quote') && document.querySelector('.notes-open .note .note-quote').textContent", 10_000);
+            click(".notes-pair .btn.primary");
+            String toast = waitFor("the exported PDF to be saved", "[].map.call(document.querySelectorAll('.toast'),function(t){return t.textContent}).filter(function(t){return /Saved/.test(t)})[0]", 60_000);
+            System.out.println("READALOUD pdf export: " + toast);
+            assertTrue(toast, toast.contains("Downloads"));
+            ContentResolver cr0 = current().getContentResolver();
+            Uri pdfUri = null;
+            try (Cursor c = cr0.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.SIZE},
+                    MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?", new String[] {"%highlighted%.pdf"}, MediaStore.MediaColumns._ID + " DESC")) {
+                assertTrue("the exported PDF is in Downloads", c != null && c.moveToFirst());
+                assertTrue("size " + c.getLong(1), c.getLong(1) > 1500);
+                pdfUri = android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0));
+            }
+            try (android.os.ParcelFileDescriptor pfd = cr0.openFileDescriptor(pdfUri, "r"); android.graphics.pdf.PdfRenderer pr = new android.graphics.pdf.PdfRenderer(pfd)) {
+                assertEquals("Android opens the exported PDF", 1, pr.getPageCount());
+            }
+            cr0.delete(pdfUri, null, null);
+            click(".notes-head .icon-btn");
+
             // ---- export goes to Downloads/ReadAloud ----
             eval("window.__x=null;var P=window.Capacitor.Plugins.ReadAloudFiles;P.write({name:'apptest-export.txt',data:btoa('hello '),append:false})"
                 + ".then(function(){return P.write({name:'apptest-export.txt',data:btoa('world'),append:true})})"
@@ -177,6 +216,42 @@ public class AppFlowTest {
             assertEquals("done", Prep.get(after).core.statuses().get(0).state);
             String again = waitFor("the stored audio after the restart", "/Audio ready/.test(document.querySelector('.card .prep').textContent)", 30_000);
             System.out.println("READALOUD after crash: audio still ready: " + again);
+        }
+    }
+
+    @Test
+    public void b_readsADocumentThatIsNotPreparedYet_andPauseWorks() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            // Work gently so most of the document is still unprepared when reading starts.
+            eval("window.Capacitor.Plugins.ReadAloudPrep.setEffort({effort:'gentle',onlyCharging:false});return 1;");
+            addPdf(PDF2_BASE64, "apptest2.pdf");
+            waitFor("the new document", "[].some.call(document.querySelectorAll('.card .card-title'),function(t){return /Live Reading/.test(t.textContent)})", 60_000);
+            // It starts preparing by itself (a voice is already chosen); pause it from its card.
+            String card = "[].filter.call(document.querySelectorAll('.card'),function(c){return /Live Reading/.test(c.textContent)})[0]";
+            waitFor("automatic preparation to start", "/Preparing audio|Waiting to prepare|Audio ready/.test(" + card + ".querySelector('.prep').textContent) && " + card + ".querySelector('.prep').textContent", 60_000);
+            eval("var b=" + card + ".querySelector('.prep button');if(b&&/Pause/.test(b.textContent))b.click();return 1;");
+            String paused = waitFor("the paused state", "/prepared|Audio ready/.test(" + card + ".querySelector('.prep').textContent) && " + card + ".querySelector('.prep').textContent", 30_000);
+            System.out.println("READALOUD paused card: " + paused);
+            PrepCore core = Prep.get(current()).core;
+            int doneWhenPaused = -1;
+            for (PrepCore.Status s : core.statuses()) if (s.title.contains("Live Reading")) doneWhenPaused = s.done;
+
+            // Open it and press play: the service prepares from the reading position on demand.
+            eval(card + ".querySelector('.card-title').click();return 1;");
+            waitFor("the PDF page", "document.querySelector('.pv-page.drawn canvas')", 60_000);
+            click(".play-btn");
+            waitFor("playback", "document.querySelector('.play-btn').getAttribute('aria-label')==='Pause'", 30_000);
+            String first = eval("return document.querySelector('.seek').value");
+            waitFor("reading to move on through sentences made on demand", "Number(document.querySelector('.seek').value) >= Number(" + first + ") + 3", 240_000);
+            assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
+            int doneNow = -1;
+            String state = "";
+            for (PrepCore.Status s : core.statuses()) if (s.title.contains("Live Reading")) { doneNow = s.done; state = s.state; }
+            System.out.println("READALOUD live reading: prepared " + doneWhenPaused + " -> " + doneNow + " sentences while listening; job state " + state);
+            assertTrue(doneNow > doneWhenPaused || doneWhenPaused >= 13);
+            click(".play-btn");
+            eval("window.Capacitor.Plugins.ReadAloudPrep.setEffort({effort:'balanced',onlyCharging:false});return 1;");
         }
     }
 

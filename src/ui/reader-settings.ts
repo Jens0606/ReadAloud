@@ -5,7 +5,7 @@ import type { PiperNarrator } from '../tts/piper-narrator';
 import { builtinVoiceList } from './voice-setup';
 import * as builtinModule from '../tts/builtin';
 import { isApp } from '../platform';
-import { prepSettingsSection } from './prep-settings';
+import { prepSettingsSection, versionLine } from './prep-settings';
 import { nativeVoiceLabel, nativeVoices, openVoiceInstall, type NativeNarrator } from '../tts/native-narrator';
 
 /** What the settings sheet can control in the reader. */
@@ -265,6 +265,7 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
   };
   showEngine();
   body.append(engineSection, nativeSection, builtinSection, prepSection, voiceSection, trouble, followSection, help);
+  body.append(versionLine());
   openSheet('Reading settings', body, () => {
     if (speechSupported()) speechSynthesis.removeEventListener('voiceschanged', onVoices);
   });

@@ -18,13 +18,12 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** Saves exported files (PDF with highlights, notes) to Downloads and shares them. */
 @CapacitorPlugin(name = "ReadAloudFiles")
 public class FilesPlugin extends Plugin {
 
-    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService io = SafeExecutor.single();
 
     private File exportFile(String name) {
         File dir = new File(getContext().getCacheDir(), "exports");

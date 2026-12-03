@@ -295,4 +295,52 @@ public class PrepCoreTest {
         assertTrue(f.getName().endsWith(".wav"));
         assertEquals(44 + 2400 * 2, f.length());
     }
+
+    @Test
+    public void aSentenceThatKillsTheAppTwiceIsSkipped() throws Exception {
+        core.startJob("d", "emma", "Doc", 4, "fp", null, false, 0);
+        tokens("d", 0, 4);
+        core.shutdown();
+        // The app died twice while speaking sentence 1 (the note it leaves behind is still there).
+        File note = new File(root, "prep/inflight.tsv");
+        java.nio.file.Files.write(note.toPath(), "d\t1\t0".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        core = newCore(); // first restart: remembers one death, will try once more
+        assertFalse(core.getClip("d", "emma", 1) != null);
+        core.shutdown();
+        core = newCore(); // second restart with the note still there: give up on that sentence
+        assertNull(core.getClip("d", "emma", 1).clip.file);
+        assertFalse(note.exists());
+        core.start();
+        await(() -> "done".equals(state("d")), 5000);
+        assertFalse(synth.spoken.contains(1));
+        assertEquals(3, synth.spoken.size());
+    }
+
+    @Test
+    public void theNoteIsRemovedAfterEachSentence() throws Exception {
+        core.startJob("d", "emma", "Doc", 2, "fp", null, false, 0);
+        tokens("d", 0, 2);
+        core.start();
+        await(() -> "done".equals(state("d")), 5000);
+        assertFalse(new File(root, "prep/inflight.tsv").exists());
+    }
+
+    @Test
+    public void replacingAJobWhileASentenceIsBeingMadeDoesNotDisturbTheNewJob() throws Exception {
+        synth.delayMs = 120;
+        for (int round = 0; round < 6; round++) {
+            String fp = "fp" + round;
+            core.startJob("d", "emma", "Doc", 3, fp, null, false, 0);
+            tokens("d", 0, 3);
+            core.start();
+            // Replace the job (its text "changed") while a sentence is in the making.
+            final int before = synth.spoken.size();
+            await(() -> synth.spoken.size() > before, 5000);
+            Thread.sleep(40 + round * 15);
+        }
+        core.startJob("d", "emma", "Doc", 3, "final", null, false, 0);
+        tokens("d", 0, 3);
+        await(() -> "done".equals(state("d")), 8000);
+        for (int k = 0; k < 3; k++) assertNotNull(core.getClip("d", "emma", k).clip.file);
+    }
 }

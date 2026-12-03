@@ -177,6 +177,8 @@ public final class PrepCore {
     private boolean lastWorking;
     private boolean lastWaiting;
     private boolean activityKnown;
+    private String crashed = "";
+    private int crashedDeaths;
 
     public PrepCore(File root, Synth synth, Encoder encoder, Device device, Listener listener) {
         this.root = root;
@@ -185,6 +187,7 @@ public final class PrepCore {
         this.device = device;
         this.listener = listener;
         loadJobs();
+        checkInflight();
     }
 
     // ---------- lifecycle ----------
@@ -221,6 +224,54 @@ public final class PrepCore {
     }
 
     // ---------- jobs on disk ----------
+
+    // ----- protection against a sentence that crashes the voice engine -----
+    // Before a sentence is spoken its number is noted in a small file, and
+    // the note is removed afterwards. If the app starts and finds a note,
+    // the app died during that sentence; if that happens twice for the same
+    // sentence it is skipped, so one bad sentence cannot cause a crash loop.
+
+    private File inflightFile() {
+        return new File(new File(root, "prep"), "inflight.tsv");
+    }
+
+    private void checkInflight() {
+        File f = inflightFile();
+        if (!f.isFile()) return;
+        try {
+            String[] p = new String(ClipStore.readAll(f), StandardCharsets.UTF_8).trim().split("\t");
+            if (p.length < 3) {
+                f.delete();
+                return;
+            }
+            String doc = p[0];
+            int index = Integer.parseInt(p[1]);
+            int deaths = Integer.parseInt(p[2]) + 1;
+            Job j = jobs.get(doc);
+            if (j == null) {
+                f.delete();
+            } else if (deaths >= 2) {
+                store(j).writeClip(index, null, "none", 0, 0, "");
+                f.delete();
+            } else {
+                writeInflight(doc, index, deaths);
+                crashed = doc + "#" + index;
+                crashedDeaths = deaths;
+            }
+        } catch (Exception e) {
+            f.delete();
+        }
+    }
+
+    private void writeInflight(String doc, int index, int deaths) {
+        try {
+            File f = inflightFile();
+            f.getParentFile().mkdirs();
+            try (FileOutputStream o = new FileOutputStream(f)) {
+                o.write((clean(doc) + "\t" + index + "\t" + deaths).getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {}
+    }
 
     private File jobsFile() {
         return new File(new File(root, "prep"), "jobs.tsv");
@@ -326,6 +377,11 @@ public final class PrepCore {
             }
         }
         return s;
+    }
+
+    /** True while this is still the job for its document (not replaced or removed). */
+    private boolean current(Job j) {
+        return jobs.get(j.doc) == j;
     }
 
     private ClipStore store(Job j) throws IOException {
@@ -651,7 +707,13 @@ public final class PrepCore {
             Plan plan;
             synchronized (this) {
                 if (!running) break;
-                plan = plan();
+                try {
+                    plan = plan();
+                } catch (Throwable t) {
+                    // Never let an unexpected problem end the worker (or the app).
+                    plan = new Plan();
+                    plan.waitMs = 5000;
+                }
                 if (plan.index < 0) {
                     currentDoc = null;
                     emitAll();
@@ -688,6 +750,7 @@ public final class PrepCore {
             ClipStore s;
             ClipStore.Tokens tok;
             synchronized (this) {
+                if (!current(j)) return;
                 s = store(j);
                 tok = s.readTokens(i);
             }
@@ -695,7 +758,7 @@ public final class PrepCore {
             if (tok.ids.length <= 2) {
                 // Nothing to say (only symbols): record it so it is not looked at again.
                 synchronized (this) {
-                    s.writeClip(i, null, "none", 0, 0, "");
+                    if (current(j)) s.writeClip(i, null, "none", 0, 0, "");
                 }
                 return;
             }
@@ -706,7 +769,13 @@ public final class PrepCore {
                 loadedThreads = plan.threads;
             }
             long ts = System.currentTimeMillis();
-            Audio a = synth.synth(tok.ids, j.voice);
+            writeInflight(j.doc, i, (j.doc + "#" + i).equals(crashed) ? crashedDeaths : 0);
+            Audio a;
+            try {
+                a = synth.synth(tok.ids, j.voice);
+            } finally {
+                inflightFile().delete();
+            }
             long synthMs = System.currentTimeMillis() - ts;
             float peak = 0;
             for (float v : a.pcm) {
@@ -716,7 +785,9 @@ public final class PrepCore {
             if (a.pcm.length == 0 || peak < 1e-4f) throw new IOException("The voice produced no sound");
             Encoded e = encode(a);
             synchronized (this) {
-                if (!running) return;
+                // The job may have been replaced or removed while this sentence
+                // was being made (its text changed, or it was deleted): drop it.
+                if (!running || !current(j)) return;
                 s.writeClip(i, e.data, e.ext, a.pcm.length, a.sampleRate, a.durations);
                 failures.remove(j.doc + "#" + i);
                 double seconds = a.pcm.length / (double) a.sampleRate;
@@ -739,6 +810,7 @@ public final class PrepCore {
                 }
             }
             synchronized (this) {
+                if (!current(j)) return;
                 double ms = System.currentTimeMillis() - t0;
                 emaMs = emaMs == 0 ? ms : emaMs * 0.9 + ms * 0.1;
                 long now = System.currentTimeMillis();
@@ -751,12 +823,14 @@ public final class PrepCore {
             }
         } catch (VoiceMissingException e) {
             synchronized (this) {
+                if (!current(j)) return;
                 j.error = "voice:" + e.getMessage();
                 currentDoc = null;
                 emit(status(j));
             }
         } catch (Throwable e) {
             synchronized (this) {
+                if (!current(j)) return;
                 String key = j.doc + "#" + i;
                 int n = failures.merge(key, 1, Integer::sum);
                 // Start the voice afresh next time; it may have got into a bad state.
