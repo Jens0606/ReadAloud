@@ -1,5 +1,6 @@
 import { createWorker, OEM, type Worker } from 'tesseract.js';
 import type { OcrLine } from './textlayout';
+import { isApp } from './platform';
 
 const base = import.meta.env.BASE_URL + 'ocr/';
 
@@ -13,7 +14,8 @@ export function getOcrWorker(): Promise<Worker> {
       workerPath: base + 'worker.min.js',
       corePath: base,
       langPath: base,
-      gzip: true,
+      // Android's packaging unzips .gz assets, so the app ships eng.traineddata.
+      gzip: !isApp,
       workerBlobURL: false,
       logger: (m) => {
         if (m.status === 'recognizing text' && progressCb) progressCb(m.progress);
