@@ -111,7 +111,8 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
   const { engine } = builtinModule;
   if (engine.backend && engine.rtf !== null) {
     const fast = engine.rtf < 0.8;
-    const where = engine.backend === 'webgpu' ? 'graphics chip' : `processor (${engine.threads} core${engine.threads === 1 ? '' : 's'})`;
+    const where = engine.backend === 'webgpu' ? 'graphics chip'
+      : `processor (${engine.threads} core${engine.threads === 1 ? '' : 's'}${engine.backend === 'native' ? ', native' : ''})`;
     builtinSection.append(h('p', { class: fast ? 'hint' : 'warn' },
       `Natural voices are running on this tablet’s ${where}, `
       + `${fast ? 'fast enough for smooth reading' : 'which is slower than real time, so there may be pauses between sentences. Light voices are smoother on this tablet'}`

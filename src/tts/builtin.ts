@@ -49,6 +49,8 @@ export function hasWebGPU(): Promise<boolean> {
   return gpu;
 }
 export type Backend = 'webgpu' | 'wasm';
+import { KokoroNative, useNativeKokoro, f32ToBase64, pcm16Base64ToF32 } from './kokoro-native';
+import { isBritishVoice, KOKORO_SAMPLE_RATE, kokoroStyle, kokoroWordTimes } from './kokoro-common';
 // v2: re-measured after switching the processor to the full-precision model.
 const PREF_KEY = 'readaloud.kokoroBackend.v2';
 const BAD_KEY = 'readaloud.kokoroBad.v2';
@@ -120,7 +122,8 @@ export async function isInstalled(id: string): Promise<boolean> {
   const v = await findVoice(id);
   if (!v) return false;
   if (v.family === 'kokoro') {
-    return (await cached(kokoroGpuUrl())) && (await cached(kokoroVoiceUrl(v)));
+    const model = useNativeKokoro ? (await KokoroNative.status().catch(() => ({ modelReady: false }))).modelReady : await cached(kokoroGpuUrl());
+    return model && (await cached(kokoroVoiceUrl(v)));
   }
   return cached(voicesBase() + id + '.onnx');
 }
@@ -129,7 +132,8 @@ export async function isInstalled(id: string): Promise<boolean> {
 export async function downloadSize(v: BuiltinVoice): Promise<number> {
   if (await isInstalled(v.id)) return 0;
   if (v.family === 'kokoro') {
-    return v.bytes + ((await cached(kokoroGpuUrl())) ? 0 : KOKORO_BYTES);
+    const model = useNativeKokoro ? (await KokoroNative.status().catch(() => ({ modelReady: false }))).modelReady : await cached(kokoroGpuUrl());
+    return v.bytes + (model ? 0 : KOKORO_BYTES);
   }
   const engineReady = (await cached(ttsBase() + 'piper_phonemize.data')) && (await cached(ttsBase() + 'ort-wasm-simd-threaded.wasm'));
   return v.bytes + (engineReady ? 0 : ENGINE_BYTES);
@@ -147,6 +151,7 @@ export async function removeVoice(id: string) {
     if (!any) {
       await c.delete(kokoroCpuUrl());
       await c.delete(kokoroGpuUrl());
+      if (useNativeKokoro) await KokoroNative.deleteModel().catch(() => {});
     }
   } else {
     await c.delete(voicesBase() + id + '.onnx');
@@ -185,8 +190,9 @@ class VoiceEngine {
   private loadingVoice: string | null = null;
   private voice: BuiltinVoice | null = null;
   loadedVoice: string | null = null;
-  /** 'webgpu' (graphics chip) or 'wasm' (processor) for the natural voices. */
-  backend: Backend | null = null;
+  /** 'webgpu' (graphics chip), 'wasm' (processor in the browser) or 'native' (app). */
+  backend: Backend | 'native' | null = null;
+  private nativeStyle: Float32Array | null = null;
   /** seconds of computing per second of speech (lower is faster) */
   rtf: number | null = null;
   /** threads used on the processor */
@@ -305,6 +311,7 @@ class VoiceEngine {
       this.backend = null;
       return;
     }
+    if (useNativeKokoro) return this.loadNative(v);
     // Natural voices: try the preferred way of running them; if it is not
     // fast enough, measure the alternative and keep the faster one.
     const order = await backendOrder();
@@ -337,6 +344,44 @@ class VoiceEngine {
     this.threads = best.threads;
     this.voice = v;
     this.loadedVoice = voiceId;
+  }
+
+  /** Android app: run the natural voice natively on all cores. */
+  private async loadNative(v: BuiltinVoice) {
+    const st = await KokoroNative.status();
+    if (!st.modelReady) {
+      const sub = await KokoroNative.addListener('progress', (p) => this.progressCb?.(p.loaded, p.total, 'model'));
+      try {
+        await KokoroNative.download({ url: kokoroGpuUrl() });
+      } finally {
+        sub.remove();
+      }
+    }
+    // The voice's style file is small; keep it with the other voice files.
+    const res = await cachedResponse(kokoroVoiceUrl(v), (l, t) => this.progressCb?.(l, t, 'voice'));
+    this.nativeStyle = new Float32Array(await res.arrayBuffer());
+    this.progressCb?.(1, 1, 'starting');
+    const { threads } = await KokoroNative.load();
+    this.voice = v;
+    this.loadedVoice = v.id;
+    this.backend = 'native';
+    this.threads = threads;
+    await this.nativeSynth('Ready.');
+    const b = await this.nativeSynth('Interest rates moved sharply during the quarter, and treasurers reviewed their plans.');
+    this.rtf = b.ms / 1000 / (b.pcm.length / b.sampleRate);
+    // The browser copy of the model is no longer needed in the app.
+    caches.open(VOICE_CACHE).then((c) => { c.delete(kokoroGpuUrl()); c.delete(kokoroCpuUrl()); }).catch(() => {});
+  }
+
+  /** Text → phoneme ids (in the worker) → audio (native). */
+  private async nativeSynth(text: string): Promise<SynthResult> {
+    const v = this.voice!;
+    const t0 = performance.now();
+    const tok = await this.call<{ phonemes: string; ids: number[] }>('kokoro', { type: 'tokenize', text, british: isBritishVoice(kokoroVoiceUrl(v)) }, 30_000);
+    const style = kokoroStyle(this.nativeStyle!, tok.ids.length);
+    const r = await withTimeout(KokoroNative.synth({ ids: tok.ids, style: f32ToBase64(style), speed: 1 }), 90_000);
+    const pcm = pcm16Base64ToF32(r.pcm);
+    return { pcm, sampleRate: KOKORO_SAMPLE_RATE, ...kokoroWordTimes(tok.phonemes, r.durations ?? null), ms: performance.now() - t0 };
   }
 
   /** Synthesise a sentence. Urgent requests (needed right now) go first. */
@@ -372,7 +417,10 @@ class VoiceEngine {
     const idleMs = Math.max(25_000, 10_000 + 3 * expected);
     let hang = false;
     try { hang = localStorage.getItem('readaloud.debugHang') === '1' && (localStorage.setItem('readaloud.debugHang', '0'), true); } catch { /* ignore */ }
-    this.call<SynthResult>(v.family, { type: 'synth', text: job.text, voice, hang }, idleMs)
+    const run = v.family === 'kokoro' && this.backend === 'native'
+      ? this.nativeSynth(job.text)
+      : this.call<SynthResult>(v.family, { type: 'synth', text: job.text, voice, hang }, idleMs);
+    run
       .then(job.resolve, (e: Error) => {
         // A sentence that never finishes means this way of running the voice
         // does not work here: avoid it next time.
@@ -417,4 +465,25 @@ export function pcmToWav(pcm: Float32Array, sampleRate: number): Blob {
     v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
   return new Blob([buf], { type: 'audio/wav' });
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+/** Fetch through the voice cache, with download progress. */
+async function cachedResponse(url: string, onProgress?: (l: number, t: number) => void): Promise<Response> {
+  const cache = await caches.open(VOICE_CACHE);
+  const hit = await cache.match(url);
+  if (hit) return hit;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const total = Number(res.headers.get('Content-Length')) || 0;
+  const buf = new Uint8Array(await res.arrayBuffer());
+  onProgress?.(buf.length, total || buf.length);
+  await cache.put(url, new Response(buf)).catch(() => {});
+  return new Response(buf);
 }

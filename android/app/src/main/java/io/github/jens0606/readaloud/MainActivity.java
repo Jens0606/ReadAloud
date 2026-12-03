@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(KokoroNativePlugin.class);
         super.onCreate(savedInstanceState);
         Bridge bridge = getBridge();
         // Serve the app with cross-origin isolation headers so the voice

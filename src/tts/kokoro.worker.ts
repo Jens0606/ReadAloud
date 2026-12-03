@@ -4,14 +4,12 @@
 import type * as OrtType from 'onnxruntime-web';
 import { phonemize as espeak } from 'phonemizer';
 import { kokoroPhonemize } from './kokoro-text';
-import { VOCAB } from './kokoro-vocab';
+import { isBritishVoice, KOKORO_SAMPLE_RATE, KOKORO_STYLE_DIM, kokoroStyle, kokoroTokenize, kokoroWordTimes } from './kokoro-common';
 
 declare const self: DedicatedWorkerGlobalScope;
 
 const CACHE = 'readaloud-voices-v1';
-const SAMPLE_RATE = 24000;
-const FRAME_RATE = 40; // duration units per second (timestamped model)
-const STYLE_DIM = 256;
+const SAMPLE_RATE = KOKORO_SAMPLE_RATE;
 
 type Ort = typeof OrtType;
 let ort: Ort;
@@ -114,62 +112,28 @@ async function load(m: LoadMsg) {
   return { backend, rtf, threads: ort.env.wasm.numThreads ?? 1 };
 }
 
-function tokenize(phonemes: string): number[] {
-  const ids = [0];
-  for (const ch of phonemes) {
-    const id = VOCAB[ch];
-    if (id !== undefined) ids.push(id);
-    if (ids.length >= 511) break;
-  }
-  ids.push(0);
-  return ids;
-}
-
 async function synth(text: string, voiceUrl: string) {
   const t0 = performance.now();
-  const lang = /\/b[fm]_/.test(voiceUrl) ? 'b' : 'a';
-  const phonemes = await kokoroPhonemize(text, lang, espeak);
-  const ids = tokenize(phonemes);
-  const style = styles.get(voiceUrl)!;
-  const n = Math.min(Math.max(ids.length - 2, 0), 509);
+  const phonemes = await kokoroPhonemize(text, isBritishVoice(voiceUrl) ? 'b' : 'a', espeak);
+  const ids = kokoroTokenize(phonemes);
   const feeds: Record<string, OrtType.Tensor> = {
     [idsName]: new ort.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
-    style: new ort.Tensor('float32', style.slice(n * STYLE_DIM, (n + 1) * STYLE_DIM), [1, STYLE_DIM]),
+    style: new ort.Tensor('float32', kokoroStyle(styles.get(voiceUrl)!, ids.length), [1, KOKORO_STYLE_DIM]),
     speed: new ort.Tensor('float32', Float32Array.from([1]), [1]),
   };
   const out = await session!.run(feeds);
-  const wave = out[waveName].data as Float32Array;
-  const pcm = new Float32Array(wave);
-
-  // Per-word timings: exact when the model reports durations, otherwise the
-  // phoneme count per word is used as a weight.
+  const pcm = new Float32Array(out[waveName].data as Float32Array);
   const durs = out.durations ? Array.from(out.durations.data as ArrayLike<number | bigint>, Number) : null;
-  const words: number[] = [];
-  const wordTimes: [number, number][] = [];
-  let count = 0;
-  let t = durs ? durs[0] / FRAME_RATE : 0; // leading pad token
-  let start = -1;
-  const chars = [...phonemes].filter((c) => VOCAB[c] !== undefined);
-  chars.forEach((c, i) => {
-    const d = durs ? (durs[i + 1] ?? 0) / FRAME_RATE : 0;
-    if (c === ' ') {
-      if (count) { words.push(count); wordTimes.push([start, t]); }
-      count = 0;
-      start = -1;
-    } else if (!/[;:,.!?¡¿—…"«»“”()]/.test(c)) {
-      if (start < 0) start = t;
-      count++;
-    }
-    t += d;
-  });
-  if (count) { words.push(count); wordTimes.push([start, t]); }
-  return { pcm, sampleRate: SAMPLE_RATE, words, wordTimes: durs ? wordTimes : undefined, ms: performance.now() - t0 };
+  return { pcm, sampleRate: KOKORO_SAMPLE_RATE, ...kokoroWordTimes(phonemes, durs), ms: performance.now() - t0 };
 }
 
 self.onmessage = async (e: MessageEvent) => {
   const m = e.data;
   try {
-    if (m.type === 'load') {
+    if (m.type === 'tokenize') {
+      const phonemes = await kokoroPhonemize(m.text, m.british ? 'b' : 'a', espeak);
+      post({ type: 'tokens', id: m.id, phonemes, ids: kokoroTokenize(phonemes) });
+    } else if (m.type === 'load') {
       const r = await load(m);
       post({ type: 'loaded', id: m.id, ...r });
     } else if (m.type === 'synth') {
