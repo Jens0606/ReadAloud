@@ -47,6 +47,16 @@ const ICONS: Record<string, string> = {
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   highlighter: '<path d="M4 20h5M14 4l6 6-9 9H6v-5z"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+  hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 11V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6a1.5 1.5 0 0 1 3 0v8.5a6.5 6.5 0 0 1-12 3.4L3.2 14a1.5 1.5 0 0 1 2.5-1.6L8 15"/>',
+  underline: '<path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14"/>',
+  strike: '<path d="M4 12h16M16.5 7.5C16 5.5 14.3 4.5 12 4.5c-2.6 0-4.5 1.3-4.5 3.4 0 1 .4 1.8 1.2 2.4M7.2 16c.4 2.2 2.3 3.5 4.8 3.5 2.800 0 4.800-1.400 4.800-3.600 0-.7-.2-1.300-.5-1.800"/>',
+  pen: '<path d="M4 20l1.200-4.500L16.500 4.200a1.700 1.700 0 0 1 2.400 0l.9.9a1.700 1.700 0 0 1 0 2.400L8.500 18.800z"/><path d="M14.500 6.200l3.300 3.300"/>',
+  sticky: '<path d="M5 4h14v10l-5 6H5z"/><path d="M19 14h-5v6"/>',
+  eraser: '<path d="M8.500 19.500l-4.300-4.300a1.500 1.500 0 0 1 0-2.100l8.400-8.400a1.500 1.500 0 0 1 2.100 0l4.800 4.800a1.500 1.500 0 0 1 0 2.100l-7.900 7.900zM8.500 19.500H20M9.500 8.500l6 6"/>',
+  undo: '<path d="M8 5L3.500 9.500 8 14"/><path d="M4 9.500h9.500a6 6 0 0 1 0 12H9"/>',
+  redo: '<path d="M16 5l4.500 4.500L16 14"/><path d="M20 9.500h-9.500a6 6 0 0 0 0 12H15"/>',
+  grip: '<circle cx="9" cy="8" r="1.300" fill="currentColor"/><circle cx="15" cy="8" r="1.300" fill="currentColor"/><circle cx="9" cy="12" r="1.300" fill="currentColor"/><circle cx="15" cy="12" r="1.300" fill="currentColor"/><circle cx="9" cy="16" r="1.300" fill="currentColor"/><circle cx="15" cy="16" r="1.300" fill="currentColor"/>',
+  dots: '<circle cx="5" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="19" cy="12" r="1.600" fill="currentColor"/>',
 };
 
 export function icon(name: keyof typeof ICONS | string): SVGSVGElement {
@@ -69,13 +79,15 @@ export function relativeTime(ts: number | null): string {
   return 'Opened ' + new Date(ts).toLocaleDateString();
 }
 
-export function toast(message: string, ms = 3500) {
+/** Shows a short message. A message with a `key` replaces the one before it with the same key. */
+export function toast(message: string, ms = 3500, key?: string) {
   let host = document.getElementById('toasts');
   if (!host) {
     host = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' });
     document.body.append(host);
   }
-  const t = h('div', { class: 'toast' }, message);
+  if (key) host.querySelectorAll(`[data-key="${key}"]`).forEach((t) => t.remove());
+  const t = h('div', { class: 'toast', 'data-key': key }, message);
   host.append(t);
   setTimeout(() => t.remove(), ms);
 }

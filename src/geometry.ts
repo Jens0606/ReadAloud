@@ -85,6 +85,58 @@ export class Geometry {
     return { page: p.page, rects: mergeLines(pieces) };
   }
 
+  /**
+   * The text position at a point on a page (page units).
+   * The point must be on a line of text, with a little room around it; with
+   * `nearest`, the closest text on the page is used when it is not.
+   */
+  locate(pageNo: number, x: number, y: number, nearest = false): { para: number; offset: number } | null {
+    // The line is chosen by height first, then the piece of it nearest sideways.
+    const found: { r: PageRun; v: number; dx: number }[] = [];
+    let minV = Infinity;
+    for (const r of this.runs(pageNo)) {
+      const slack = r.h * 0.2;
+      const dx = x < r.x ? r.x - x : x > r.x + r.w ? x - (r.x + r.w) : 0;
+      // "On text" also covers the gaps between words and a little past each end of a line.
+      if (!nearest && (y < r.top - slack || y > r.top + r.h + slack || dx > r.h * 1.5)) continue;
+      const v = Math.abs(y - (r.top + r.h / 2));
+      found.push({ r, v, dx });
+      if (v < minV) minV = v;
+    }
+    let best: PageRun | null = null;
+    let bestDx = Infinity;
+    for (const f of found) {
+      if (f.v <= minV + f.r.h * 0.3 && f.dx < bestDx) {
+        bestDx = f.dx;
+        best = f.r;
+      }
+    }
+    if (!best) return null;
+    return { para: best.p, offset: this.offsetInRun(best, x) };
+  }
+
+  /** The character boundary of a run nearest to a horizontal position. */
+  private offsetInRun(r: PageRun, x: number): number {
+    if (x <= r.x) return r.s;
+    if (x >= r.x + r.w) return r.e;
+    const text = this.model.paras[r.p]?.text.slice(r.s, r.e) ?? '';
+    const total = measure(text, r.font) || 1;
+    const target = ((x - r.x) / r.w) * total;
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (measure(text.slice(0, mid), r.font) <= target) lo = mid;
+      else hi = mid - 1;
+    }
+    if (lo < text.length) {
+      const before = measure(text.slice(0, lo), r.font);
+      const after = measure(text.slice(0, lo + 1), r.font);
+      if (target - before > after - target) lo++;
+    }
+    return r.s + lo;
+  }
+
   /** Rectangles for a set of ranges, grouped by page. */
   rangeRects(ranges: TextRange[]): Map<number, PageRect[]> {
     const out = new Map<number, PageRect[]>();

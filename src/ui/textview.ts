@@ -1,10 +1,36 @@
 // Reflowed text view: the document as clean paragraphs.
-import { COLORS } from '../annotations';
+import { colorKey, hexOf, shownColor } from '../colors';
 import type { TextModel } from '../textmodel';
-import type { Annotation, TextRange } from '../types';
+import { isTextMark, kindOf, type Annotation, type MarkKind, type TextRange } from '../types';
 import { h } from './dom';
 import { paintHighlight, rangeForOffsets } from './ranges';
-import type { DocView } from './view';
+import { locatePoint, type DocView, type MarkPreview, type TextPos } from './view';
+
+// Each colour of each kind of mark is a named CSS highlight; its style rule is
+// written the first time that colour is used.
+const PREFIX: Record<string, string> = { highlight: 'hl', underline: 'ul', strike: 'st' };
+const defined = new Set<string>();
+let sheet: HTMLStyleElement | null = null;
+
+function markName(kind: MarkKind, color: string): string {
+  const name = `${PREFIX[kind] ?? 'hl'}-${colorKey(color)}`;
+  if (!defined.has(name)) {
+    defined.add(name);
+    if (!sheet) {
+      sheet = document.createElement('style');
+      document.head.append(sheet);
+    }
+    const c = shownColor(kind, color);
+    const style = kind === 'underline'
+      ? `text-decoration-line:underline;text-decoration-color:${c};text-decoration-thickness:0.11em;text-underline-offset:0.18em`
+      : kind === 'strike'
+        ? `text-decoration-line:line-through;text-decoration-color:${c};text-decoration-thickness:0.11em`
+        : `background-color:${c};color:#1d1d1f`;
+    // The second name is the same look for a mark that is still being drawn.
+    sheet.append(`::highlight(${name}),::highlight(p-${name}){${style}}\n`);
+  }
+  return name;
+}
 
 export class TextView implements DocView {
   readonly kind = 'text' as const;
@@ -85,28 +111,58 @@ export class TextView implements DocView {
     window.scrollTo({ top: Math.max(0, y), behavior });
   }
 
-  setAnnotations(list: Annotation[]) {
-    const noted: Range[] = [];
-    for (const c of COLORS) {
-      const ranges: Range[] = [];
-      for (const a of list) {
-        if (a.color !== c.id) continue;
-        for (const r of a.ranges) {
-          const pe = this.paraEls[r.p];
-          const range = pe ? rangeForOffsets(pe, r.s, r.e) : null;
-          if (!range) continue;
-          ranges.push(range);
-          if (a.comment.trim()) noted.push(range);
-        }
-      }
-      paintHighlight('hl-' + c.id, ranges);
+  private painted = new Set<string>();
+  private previewName: string | null = null;
+
+  private rangesOf(ranges: TextRange[]): Range[] {
+    const out: Range[] = [];
+    for (const r of ranges) {
+      const pe = this.paraEls[r.p];
+      const range = pe ? rangeForOffsets(pe, r.s, r.e) : null;
+      if (range) out.push(range);
     }
-    paintHighlight('hl-note', noted);
+    return out;
+  }
+
+  /** Drawings and sticky notes belong to the real pages and are not shown here. */
+  setAnnotations(list: Annotation[]) {
+    const groups = new Map<string, Range[]>();
+    const noted: Range[] = [];
+    for (const a of list) {
+      if (!isTextMark(a)) continue;
+      const name = markName(kindOf(a), hexOf(a.color));
+      const ranges = this.rangesOf(a.ranges);
+      groups.set(name, [...(groups.get(name) ?? []), ...ranges]);
+      if (a.comment.trim()) noted.push(...ranges);
+    }
+    for (const name of this.painted) if (!groups.has(name)) paintHighlight(name, []);
+    this.painted = new Set(groups.keys());
+    // Underlines and strike-throughs are painted above highlights.
+    for (const [name, ranges] of groups) paintHighlight(name, ranges, name.startsWith('hl') ? 0 : 1);
+    paintHighlight('hl-note', noted, 2);
+  }
+
+  setPreview(p: MarkPreview | null) {
+    if (this.previewName) paintHighlight(this.previewName, []);
+    this.previewName = null;
+    if (!p) return;
+    this.previewName = 'p-' + markName(p.kind, hexOf(p.color));
+    paintHighlight(this.previewName, this.rangesOf(p.ranges), 3);
+  }
+
+  locate(x: number, y: number): TextPos | null {
+    return locatePoint(x, y);
+  }
+
+  scrollToPage(page: number, _y: number | null, behavior: ScrollBehavior) {
+    const section = this.el.querySelector(`section[data-page="${page}"]`);
+    if (section) window.scrollTo({ top: Math.max(0, window.scrollY + section.getBoundingClientRect().top - 84), behavior });
   }
 
   destroy() {
     this.clearWord();
-    for (const c of COLORS) paintHighlight('hl-' + c.id, []);
+    this.setPreview(null);
+    for (const name of this.painted) paintHighlight(name, []);
     paintHighlight('hl-note', []);
     this.el.remove();
   }

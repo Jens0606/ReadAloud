@@ -46,7 +46,8 @@ export interface DocText {
   geom?: number;
 }
 
-export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'orange';
+/** Kept for older code: a colour is now any "#rrggbb" string (older records hold a name). */
+export type HighlightColor = string;
 
 /** A stretch of text inside one paragraph (global paragraph index). */
 export interface TextRange {
@@ -55,15 +56,39 @@ export interface TextRange {
   e: number;
 }
 
+/**
+ * highlight / underline / strike mark a stretch of text;
+ * ink is one freehand pen stroke on a page; note is a sticky note on a page.
+ */
+export type MarkKind = 'highlight' | 'underline' | 'strike' | 'ink' | 'note';
+
+export interface InkStroke {
+  /** line width in page units */
+  w: number;
+  /** x0, y0, x1, y1 … in page units from the page's top-left corner */
+  pts: number[];
+}
+
 export interface Annotation {
   id: string;
   docId: string;
+  /** Absent on records made before the tool panel existed: those are highlights. */
+  kind?: MarkKind;
+  /** The marked text (empty for ink and sticky notes). */
   ranges: TextRange[];
+  /** "#rrggbb" (older records: a colour name). */
   color: HighlightColor;
   comment: string;
-  /** The highlighted text, used to show notes and to re-find the spot. */
+  /** The marked text, used to show notes and to re-find the spot. */
   quote: string;
   page: number;
+  /** ink: the pen stroke */
+  stroke?: InkStroke;
+  /** note: where the sticky note sits on its page (page units) */
+  at?: { x: number; y: number };
   createdAt: number;
   updatedAt: number;
 }
+
+export const kindOf = (a: Annotation): MarkKind => a.kind ?? 'highlight';
+export const isTextMark = (a: Annotation) => kindOf(a) === 'highlight' || kindOf(a) === 'underline' || kindOf(a) === 'strike';

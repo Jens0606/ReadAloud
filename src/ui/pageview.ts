@@ -5,9 +5,11 @@
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { setTextMeasurer, type Geometry, type PageRect } from '../geometry';
 import type { TextModel } from '../textmodel';
-import type { Annotation, DocText, TextRange } from '../types';
-import { h } from './dom';
-import type { DocView } from './view';
+import { strokePath } from '../annotations';
+import { colorKey, hexOf, shownColor } from '../colors';
+import { kindOf, type Annotation, type DocText, type MarkKind, type TextRange } from '../types';
+import { h, icon } from './dom';
+import type { DocView, InkPreview, MarkPreview, PagePoint, TextPos } from './view';
 
 /** Largest canvas per page (pixels). Keeps memory in check on tablets. */
 const MAX_PIXELS = 5_000_000;
@@ -15,6 +17,7 @@ const MAX_PIXELS = 5_000_000;
 const KEEP_AROUND = 2;
 const BOX = 1.16;
 const FONTS = ['sans-serif', 'serif', 'monospace'];
+const SVG = 'http://www.w3.org/2000/svg';
 
 // Real letter widths for placing highlights inside a line of text.
 let measureCtx: CanvasRenderingContext2D | null = null;
@@ -39,6 +42,9 @@ interface PageState {
   h: number;
   el: HTMLElement;
   hl: HTMLElement;
+  /** Underlines, strike-throughs, drawings: painted in their own colour (not blended). */
+  marks: HTMLElement;
+  ink: SVGSVGElement | null;
   canvas: HTMLCanvasElement | null;
   text: HTMLElement | null;
   scale: number;
@@ -65,7 +71,9 @@ export class PageView implements DocView {
   private activeS: number | null = null;
   private activeEls: HTMLElement[] = [];
   private wordEl: HTMLElement | null = null;
-  private annEls: HTMLElement[] = [];
+  private annEls = new Map<string, { stamp: number; els: Element[] }>();
+  private previewEls: Element[] = [];
+  private inkPreview: SVGPathElement | null = null;
   private measure = document.createElement('canvas').getContext('2d')!;
   private layoutTimer: ReturnType<typeof setTimeout> | null = null;
   private pinch: { d0: number; z0: number; cx: number; cy: number } | null = null;
@@ -83,9 +91,10 @@ export class PageView implements DocView {
     this.el = h('div', { class: 'pv' }, this.wrap);
     for (const pg of doc.pages) {
       const hl = h('div', { class: 'pv-hl' });
-      const el = h('div', { class: 'pv-page', 'data-page': pg.page, 'aria-label': `Page ${pg.page}` }, hl);
+      const marks = h('div', { class: 'pv-marks' });
+      const el = h('div', { class: 'pv-page', 'data-page': pg.page, 'aria-label': `Page ${pg.page}` }, hl, marks);
       const ps: PageState = {
-        no: pg.page, w: pg.w ?? 612, h: pg.h ?? 792, el, hl, canvas: null, text: null,
+        no: pg.page, w: pg.w ?? 612, h: pg.h ?? 792, el, hl, marks, ink: null, canvas: null, text: null,
         scale: 1, drawnScale: 0, token: 0, task: null, visible: false,
       };
       this.pages.push(ps);
@@ -187,7 +196,8 @@ export class PageView implements DocView {
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.touches.size === 2) {
         const [a, b] = [...this.touches.values()];
-        this.pinch = { d0: dist(), z0: this.zoom, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+        // Two fingers on the very same spot are not a pinch (the distance between them means nothing).
+        if (dist() >= 24) this.pinch = { d0: dist(), z0: this.zoom, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
       }
     });
     this.el.addEventListener('pointermove', (e) => {
@@ -339,14 +349,51 @@ export class PageView implements DocView {
 
   // ---------- highlights ----------
 
-  private box(ps: PageState, r: PageRect, cls: string): HTMLElement {
+  private box(ps: PageState, r: PageRect, cls: string, layer: HTMLElement = ps.hl): HTMLElement {
     const d = document.createElement('div');
     d.className = cls;
     d.style.cssText =
       `left:calc(var(--s)*${r.x.toFixed(2)}px);top:calc(var(--s)*${r.top.toFixed(2)}px);` +
       `width:calc(var(--s)*${r.w.toFixed(2)}px);height:calc(var(--s)*${r.h.toFixed(2)}px)`;
-    ps.hl.append(d);
+    layer.append(d);
     return d;
+  }
+
+  /** One line of a highlight, underline or strike-through. */
+  private markBox(ps: PageState, r: PageRect, kind: MarkKind, color: string, extra = ''): HTMLElement {
+    let el: HTMLElement;
+    if (kind === 'underline' || kind === 'strike') {
+      // The text's baseline sits about four fifths of the way down its box.
+      const thick = Math.max(0.7, r.h * 0.065);
+      const top = r.top + r.h * (kind === 'underline' ? 0.87 : 0.56) - thick / 2;
+      el = this.box(ps, { x: r.x, top, w: r.w, h: thick }, `pv-ann k-${kind}${extra}`, ps.marks);
+    } else {
+      el = this.box(ps, r, `pv-ann k-highlight c-${colorKey(color)}${extra}`);
+    }
+    el.style.background = shownColor(kind, color);
+    return el;
+  }
+
+  /** The drawing layer of a page (made when the page gets its first stroke). */
+  private inkLayer(ps: PageState): SVGSVGElement {
+    if (!ps.ink) {
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('class', 'pv-ink');
+      svg.setAttribute('viewBox', `0 0 ${ps.w} ${ps.h}`);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      ps.marks.append(svg);
+      ps.ink = svg;
+    }
+    return ps.ink;
+  }
+
+  private inkPath(ps: PageState, color: string, w: number, pts: number[]): SVGPathElement {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', strokePath(pts));
+    path.setAttribute('stroke', hexOf(color));
+    path.setAttribute('stroke-width', String(w));
+    this.inkLayer(ps).append(path);
+    return path;
   }
 
   setActiveSentence(i: number | null) {
@@ -388,27 +435,117 @@ export class PageView implements DocView {
     this.wordEl = null;
   }
 
+  /** Draws what changed since the last call (marks are matched by id). */
   setAnnotations(list: Annotation[]) {
-    this.annEls.forEach((e) => e.remove());
-    this.annEls = [];
+    const seen = new Set<string>();
     for (const a of list) {
-      let last: { ps: PageState; r: PageRect } | null = null;
-      for (const [pageNo, rects] of this.geo.rangeRects(a.ranges)) {
-        const ps = this.byNo.get(pageNo);
-        if (!ps) continue;
-        for (const r of rects) {
-          const el = this.box(ps, r, `pv-ann c-${a.color}`);
-          el.dataset.id = a.id;
-          this.annEls.push(el);
-          last = { ps, r };
-        }
-      }
-      if (last && a.comment.trim()) {
-        const r = last.r;
-        const note = this.box(last.ps, { x: r.x + r.w - 1, top: r.top - r.h * 0.35, w: r.h * 0.7, h: r.h * 0.7 }, 'pv-note');
-        this.annEls.push(note);
+      seen.add(a.id);
+      const have = this.annEls.get(a.id);
+      if (have && have.stamp === a.updatedAt) continue;
+      have?.els.forEach((e) => e.remove());
+      this.annEls.set(a.id, { stamp: a.updatedAt, els: this.drawMark(a) });
+    }
+    for (const [id, v] of this.annEls) {
+      if (seen.has(id)) continue;
+      v.els.forEach((e) => e.remove());
+      this.annEls.delete(id);
+    }
+  }
+
+  private drawMark(a: Annotation): Element[] {
+    const kind = kindOf(a);
+    const els: Element[] = [];
+    if (kind === 'ink') {
+      const ps = this.byNo.get(a.page);
+      if (ps && a.stroke) els.push(this.inkPath(ps, a.color, a.stroke.w, a.stroke.pts));
+      return els;
+    }
+    if (kind === 'note') {
+      const ps = this.byNo.get(a.page);
+      if (!ps || !a.at) return els;
+      const b = h('button', {
+        class: 'pv-sticky', type: 'button', 'data-mark': a.id,
+        'aria-label': `Sticky note: ${a.comment.trim().slice(0, 60) || 'empty'}`, title: a.comment.trim().slice(0, 200),
+        style: `left:calc(var(--s)*${a.at.x.toFixed(2)}px);top:calc(var(--s)*${a.at.y.toFixed(2)}px);--c:${hexOf(a.color)}`,
+      }, icon('sticky'));
+      ps.el.append(b);
+      els.push(b);
+      return els;
+    }
+    let last: { ps: PageState; r: PageRect } | null = null;
+    for (const [pageNo, rects] of this.geo.rangeRects(a.ranges)) {
+      const ps = this.byNo.get(pageNo);
+      if (!ps) continue;
+      for (const r of rects) {
+        const el = this.markBox(ps, r, kind, a.color);
+        el.dataset.id = a.id;
+        els.push(el);
+        last = { ps, r };
       }
     }
+    if (last && a.comment.trim()) {
+      const r = last.r;
+      els.push(this.box(last.ps, { x: r.x + r.w - 1, top: r.top - r.h * 0.35, w: r.h * 0.7, h: r.h * 0.7 }, 'pv-note'));
+    }
+    return els;
+  }
+
+  setPreview(p: MarkPreview | null) {
+    this.previewEls.forEach((e) => e.remove());
+    this.previewEls = [];
+    if (!p) return;
+    for (const [pageNo, rects] of this.geo.rangeRects(p.ranges)) {
+      const ps = this.byNo.get(pageNo);
+      if (!ps) continue;
+      for (const r of rects) this.previewEls.push(this.markBox(ps, r, p.kind, p.color, ' preview'));
+    }
+  }
+
+  setInkPreview(p: InkPreview | null) {
+    if (!p) {
+      this.inkPreview?.remove();
+      this.inkPreview = null;
+      return;
+    }
+    const ps = this.byNo.get(p.page);
+    if (!ps) return;
+    if (!this.inkPreview) this.inkPreview = this.inkPath(ps, p.color, p.w, p.pts);
+    else this.inkPreview.setAttribute('d', strokePath(p.pts));
+  }
+
+  // ---------- points on screen ----------
+
+  pagePoint(x: number, y: number, onPage?: number): PagePoint | null {
+    for (const ps of this.pages) {
+      if (onPage !== undefined ? ps.no !== onPage : !ps.visible) continue;
+      const r = ps.el.getBoundingClientRect();
+      const inside = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      if (!inside && onPage === undefined) continue;
+      const scale = r.width / ps.w || 1;
+      return {
+        page: ps.no, scale, w: ps.w, h: ps.h,
+        x: Math.max(0, Math.min(ps.w, (x - r.left) / scale)),
+        y: Math.max(0, Math.min(ps.h, (y - r.top) / scale)),
+      };
+    }
+    return null;
+  }
+
+  locate(x: number, y: number, nearest = false): TextPos | null {
+    let pp = this.pagePoint(x, y);
+    if (!pp && nearest) {
+      // Off the page (between pages, or past an edge): use the nearest page.
+      let best: PageState | null = null;
+      let bestD = Infinity;
+      for (const ps of this.pages) {
+        if (!ps.visible) continue;
+        const r = ps.el.getBoundingClientRect();
+        const d = Math.max(r.top - y, y - r.bottom, 0) + Math.max(r.left - x, x - r.right, 0);
+        if (d < bestD) { bestD = d; best = ps; }
+      }
+      if (best) pp = this.pagePoint(x, y, best.no);
+    }
+    return pp ? this.geo.locate(pp.page, pp.x, pp.y, nearest) : null;
   }
 
   // ---------- positions ----------
@@ -440,6 +577,12 @@ export class PageView implements DocView {
 
   scrollToRange(r: TextRange, behavior: ScrollBehavior) {
     this.scrollTo(this.rangeRect(r), behavior);
+  }
+
+  scrollToPage(page: number, y: number | null, behavior: ScrollBehavior) {
+    const ps = this.byNo.get(page) ?? this.pages[Math.max(0, Math.min(this.pages.length - 1, page - 1))];
+    if (!ps) return;
+    this.scrollTo({ ps, r: y === null ? null : { x: 0, top: y, w: 1, h: 1 } }, behavior);
   }
 
   private scrollTo(f: { ps: PageState; r: PageRect | null } | null, behavior: ScrollBehavior) {

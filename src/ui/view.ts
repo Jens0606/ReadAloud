@@ -1,11 +1,34 @@
 // What the reader needs from a way of showing the document (real PDF pages,
 // or reflowed text), plus helpers shared by both.
-import { normalizeRanges } from '../annotations';
-import type { Annotation, TextRange } from '../types';
+import { normalizeRanges, type TextPos } from '../annotations';
+import type { Annotation, MarkKind, TextRange } from '../types';
 
-export interface TextPos {
-  para: number;
-  offset: number;
+export type { TextPos };
+
+/** A text mark that is still being drawn. */
+export interface MarkPreview {
+  kind: MarkKind;
+  color: string;
+  ranges: TextRange[];
+}
+
+/** A place on a page: page units from its top-left corner; `scale` is screen pixels per unit. */
+export interface PagePoint {
+  page: number;
+  x: number;
+  y: number;
+  scale: number;
+  /** the page's size in page units */
+  w: number;
+  h: number;
+}
+
+/** A pen stroke that is still being drawn. */
+export interface InkPreview {
+  page: number;
+  color: string;
+  w: number;
+  pts: number[];
 }
 
 export interface DocView {
@@ -21,6 +44,16 @@ export interface DocView {
   scrollToSentence(i: number, behavior: ScrollBehavior): void;
   scrollToRange(r: TextRange, behavior: ScrollBehavior): void;
   setAnnotations(list: Annotation[]): void;
+  /** The text under a point on screen; with `nearest`, the closest text if the point is not on any. */
+  locate(x: number, y: number, nearest?: boolean): TextPos | null;
+  /** Shows a text mark while it is being drawn (null clears it). */
+  setPreview(p: MarkPreview | null): void;
+  /** Page view only: the place on a page under a point on screen (`onPage` forces that page). */
+  pagePoint?(x: number, y: number, onPage?: number): PagePoint | null;
+  /** Page view only: shows a pen stroke while it is being drawn (null clears it). */
+  setInkPreview?(p: InkPreview | null): void;
+  /** Scrolls to a page (and a height on it, in page units). */
+  scrollToPage(page: number, y: number | null, behavior: ScrollBehavior): void;
   /** Called once the view's element has been added to the page. */
   mounted?(): void;
   destroy(): void;

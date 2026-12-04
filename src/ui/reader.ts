@@ -9,10 +9,11 @@ import { GEOMETRY_VERSION, type Annotation, type DocText } from '../types';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Annotator } from './annotate';
 import { NotesPanel } from './notes';
+import { ToolPanel } from './toolpanel';
 import { PageView } from './pageview';
 import { TextView } from './textview';
 import type { DocView } from './view';
-import { settings, updateSettings } from '../settings';
+import { settings, updateSettings, type Tool } from '../settings';
 import { Narrator, type NarratorEvents, type NarratorLike } from '../speech';
 import { isInstalled } from '../tts/builtin';
 import { PiperNarrator } from '../tts/piper-narrator';
@@ -28,6 +29,18 @@ import { h, icon, toast } from './dom';
 import { openSettings, openSpeed, formatRate, type ReaderControls } from './reader-settings';
 
 export type Dispose = () => void;
+
+const PEN = isApp ? 'the S Pen' : 'a pen or the mouse';
+/** A short reminder shown when a tool is switched on. */
+const TOOL_HINT: Record<Tool, string> = {
+  hand: 'Reading. Tap a sentence to listen from there, or to colour it.',
+  highlight: `Highlighter on. Drag ${PEN} across the words. Tap the highlighter again to change its colour.`,
+  underline: `Underline on. Drag ${PEN} across the words.`,
+  strike: `Strike-through on. Drag ${PEN} across the words.`,
+  pen: `Pen on. Draw anywhere on the page with ${PEN}.`,
+  note: 'Tap the page where the sticky note should go.',
+  eraser: 'Eraser on. Tap a mark, or rub over it, to remove it.',
+};
 
 export async function renderReader(root: HTMLElement, id: string): Promise<Dispose> {
   let [meta, text] = await Promise.all([getDoc(id), getText(id)]);
@@ -72,6 +85,8 @@ class ReaderView implements ReaderControls {
   private pdfLoading: Promise<PDFDocumentProxy | null> | null = null;
   private annotator: Annotator;
   private notes: NotesPanel;
+  private tools!: ToolPanel;
+  private toolsBtn!: HTMLButtonElement;
   private notesBtn!: HTMLButtonElement;
   private viewBtn!: HTMLButtonElement;
   private playerRO: ResizeObserver | null = null;
@@ -129,11 +144,23 @@ class ReaderView implements ReaderControls {
         if (!this.narrator.playing) this.togglePlay();
       },
       onChange: (list) => this.onAnnotations(list),
+      onHistory: (u, r) => this.tools.setHistory(u, r),
+      onTool: (t) => this.chooseTool(t, true),
+    });
+    this.tools = new ToolPanel({
+      host: root,
+      onTool: (t) => this.chooseTool(t),
+      onUndo: () => this.annotator.undo(),
+      onRedo: () => this.annotator.redo(),
+      onClose: () => this.toggleTools(false),
     });
     this.notes = new NotesPanel({
       onJump: (a) => this.jumpTo(a),
       onEditNote: (a) => this.annotator.commentDialog(a),
-      onDelete: (a) => this.annotator.remove(a),
+      onDelete: (...a) => {
+        this.annotator.remove(...a);
+        if (a.length > 1) toast('Drawing removed. Tap undo in the tool panel to bring it back.', 4000);
+      },
       onExportPdf: (mode) => this.exportPdf(mode),
       onExportNotes: (mode) => this.exportNotes(mode),
       onClose: () => this.toggleNotes(false),
@@ -146,6 +173,7 @@ class ReaderView implements ReaderControls {
 
     this.setView(this.canShowPages() ? settings().view : 'text', false).then(() => {
       if (this.disposed) return;
+      this.toggleTools(settings().toolsOpen, false);
       this.annotator.load().catch((e) => console.warn('[reader] could not load highlights', e));
       if (meta.position > 0) toast(`Resuming on page ${this.pageOf(this.narrator.index)}`);
     });
@@ -161,11 +189,12 @@ class ReaderView implements ReaderControls {
     this.clearMediaSession();
     this.releaseWakeLock();
     this.annotator.destroy();
+    this.tools.destroy();
     this.view?.destroy();
     this.view = null;
     this.playerRO?.disconnect();
     this.cleanups.forEach((c) => c());
-    this.root.classList.remove('notes-open', 'view-pages', 'view-text', 'is-playing');
+    this.root.classList.remove('notes-open', 'tools-open', 'view-pages', 'view-text', 'is-playing');
     const pdf = this.pdf;
     this.pdf = null;
     pdf?.destroy().catch(() => {});
@@ -244,6 +273,8 @@ class ReaderView implements ReaderControls {
     this.viewBtn.setAttribute('aria-label', kind === 'pages' ? 'Switch to text view' : 'Switch to page view');
     this.viewBtn.title = kind === 'pages' ? 'Text view' : 'Page view';
     this.annotator.attach(next);
+    // Drawing and sticky notes go on the real pages only.
+    if (kind === 'text' && (this.annotator.tool === 'pen' || this.annotator.tool === 'note')) this.chooseTool('hand', true);
     next.setAnnotations(this.annotator.list);
     next.setActiveSentence(this.narrator.index);
     // Wait a frame so sizes are known, then go to the reading position
@@ -259,10 +290,13 @@ class ReaderView implements ReaderControls {
   private onAnnotations(list: Annotation[]) {
     this.view?.setAnnotations(list);
     this.notes.render(list);
+    // Pen strokes count once per page they are on.
+    const inkPages = new Set(list.filter((a) => a.kind === 'ink').map((a) => a.page));
+    const count = list.filter((a) => a.kind !== 'ink').length + inkPages.size;
     const badge = this.notesBtn.querySelector('.count');
     if (badge) {
-      badge.textContent = list.length ? String(list.length) : '';
-      badge.toggleAttribute('hidden', list.length === 0);
+      badge.textContent = count ? String(count) : '';
+      badge.toggleAttribute('hidden', count === 0);
     }
   }
 
@@ -273,17 +307,46 @@ class ReaderView implements ReaderControls {
     if (remember) updateSettings({ notesOpen: on });
   }
 
+  /** Shows or hides the floating tool panel. Hidden means nothing marks: plain reading. */
+  private toggleTools(open?: boolean, remember = true) {
+    const on = open ?? !this.tools.isOpen;
+    this.tools.setOpen(on);
+    this.root.classList.toggle('tools-open', on);
+    this.toolsBtn.setAttribute('aria-pressed', String(on));
+    if (remember) updateSettings({ toolsOpen: on });
+    this.chooseTool(on ? settings().tool : 'hand', true, on);
+  }
+
+  /** Switches the marking tool on (from the panel, or by the app itself when `quiet`). */
+  private chooseTool(tool: Tool, quiet = false, remember = true) {
+    if ((tool === 'pen' || tool === 'note') && this.view?.kind !== 'pages') {
+      if (quiet || !this.canShowPages()) {
+        if (!quiet) toast('Drawing and sticky notes need the page view, which this document does not have.', 5000, 'tool');
+        tool = 'hand';
+      } else {
+        toast('Switched to the page view: drawing and sticky notes go on the real pages.', 5000, 'tool');
+        this.setView('pages').then(() => this.chooseTool(tool, true));
+        return;
+      }
+    }
+    this.annotator.setTool(tool);
+    this.tools.setTool(tool);
+    if (remember) updateSettings({ tool });
+    if (!quiet) toast(TOOL_HINT[tool], 3200, 'tool');
+  }
+
   private jumpTo(a: Annotation) {
+    if (!this.view) return;
     const r = a.ranges[0];
-    if (!r || !this.view) return;
-    this.view.scrollToRange(r, 'smooth');
+    if (r) this.view.scrollToRange(r, 'smooth');
+    else this.view.scrollToPage(a.page, a.at?.y ?? a.stroke?.pts[1] ?? null, 'smooth');
     if (window.innerWidth < 1100) this.toggleNotes(false, false);
   }
 
   private async exportPdf(mode: 'save' | 'share') {
     const list = this.annotator.list;
-    if (list.length === 0) return toast('There are no highlights to export yet.');
-    toast('Creating your PDF with highlights…', 2500);
+    if (list.length === 0) return toast('There are no marks to export yet.');
+    toast('Creating your PDF with your marks…', 2500);
     try {
       const [file, pdf] = await Promise.all([getFile(this.meta.id), this.ensurePdf()]);
       if (!file || !pdf) throw new Error('The original PDF is not available');
@@ -328,6 +391,8 @@ class ReaderView implements ReaderControls {
       if (!this.canShowPages()) return toast('Page view is not available for this document.');
       this.setView(this.view?.kind === 'pages' ? 'text' : 'pages');
     };
+    this.toolsBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Marking tools', title: 'Marking tools', 'aria-pressed': 'false' }, icon('highlighter'));
+    this.toolsBtn.onclick = () => this.toggleTools();
     this.notesBtn = h('button', { class: 'icon-btn with-count', type: 'button', 'aria-label': 'Notes and highlights', 'aria-pressed': 'false' },
       icon('note'), h('span', { class: 'count', hidden: true }));
     this.notesBtn.onclick = () => this.toggleNotes();
@@ -385,6 +450,7 @@ class ReaderView implements ReaderControls {
         h('h1', { class: 'doc-title' }, this.meta.title),
         h('div', { class: 'spacer' }),
         this.viewBtn,
+        this.toolsBtn,
         this.notesBtn,
         settingsBtn,
       ),
@@ -419,7 +485,14 @@ class ReaderView implements ReaderControls {
 
     on(document, 'keydown', (e: KeyboardEvent) => {
       if ((e.target as Element)?.closest?.('input, select, textarea, dialog')) return;
-      if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) this.annotator.redo();
+        else this.annotator.undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        this.annotator.redo();
+      } else if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
       else if (e.key === 'ArrowRight') this.narrator.next();
       else if (e.key === 'ArrowLeft') this.narrator.prev();
     });
@@ -585,7 +658,7 @@ class ReaderView implements ReaderControls {
   }
 
   private followSentence(i: number) {
-    if (this.touching || this.annotator?.isOpen) return;
+    if (this.touching || this.annotator?.isOpen || this.annotator?.isMarking) return;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return; // never move text out from under a selection
     const r = this.view?.sentenceRect(i);

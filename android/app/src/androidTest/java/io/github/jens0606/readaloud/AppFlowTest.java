@@ -4,10 +4,14 @@ import static org.junit.Assert.*;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Instrumentation;
 import android.content.ContentResolver;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -160,7 +164,7 @@ public class AppFlowTest {
             tapVisible(".pv-page.drawn .pv-text span");
             waitFor("the highlight popup", "(function(){var p=document.querySelector('.ann-pop');return p&&!p.hidden})()", 10_000);
             click(".ann-pop .ann-dot[aria-label='Yellow highlight']");
-            waitFor("the highlight on the page", "document.querySelectorAll('.pv-ann.c-yellow').length", 10_000);
+            waitFor("the highlight on the page", "document.querySelectorAll('.pv-ann.c-ffe45c').length", 10_000);
             click(".icon-btn.with-count");
             waitFor("the notes panel", "document.querySelector('.notes-open .note .note-quote') && document.querySelector('.notes-open .note .note-quote').textContent", 10_000);
             click(".notes-pair .btn.primary");
@@ -252,6 +256,140 @@ public class AppFlowTest {
             assertTrue(doneNow > doneWhenPaused || doneWhenPaused >= 13);
             click(".play-btn");
             eval("window.Capacitor.Plugins.ReadAloudPrep.setEffort({effort:'balanced',onlyCharging:false});return 1;");
+        }
+    }
+
+    /**
+     * Sends a drag through Android's input system exactly as a real S Pen (or finger) would:
+     * the WebView sees a pen or a touch, with its normal scrolling behaviour.
+     * Positions are in the page's own (CSS) pixels.
+     */
+    private void drag(int toolType, double x0, double y0, double x1, double y1) throws Exception {
+        Instrumentation inst = InstrumentationRegistry.getInstrumentation();
+        MainActivity a = current();
+        final int[] loc = new int[2];
+        inst.runOnMainSync(() -> a.getBridge().getWebView().getLocationOnScreen(loc));
+        float dpr = Float.parseFloat(decode(eval("return String(window.devicePixelRatio)")));
+        int source = toolType == MotionEvent.TOOL_TYPE_STYLUS
+            ? (InputDevice.SOURCE_STYLUS | InputDevice.SOURCE_TOUCHSCREEN) : InputDevice.SOURCE_TOUCHSCREEN;
+        long down = SystemClock.uptimeMillis();
+        int steps = 16;
+        for (int i = 0; i <= steps + 1; i++) {
+            float t = Math.min(1f, i / (float) steps);
+            int action = i == 0 ? MotionEvent.ACTION_DOWN : i == steps + 1 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+            MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
+            pp.id = 0;
+            pp.toolType = toolType;
+            MotionEvent.PointerCoords pc = new MotionEvent.PointerCoords();
+            pc.x = loc[0] + (float) (x0 + (x1 - x0) * t) * dpr;
+            pc.y = loc[1] + (float) (y0 + (y1 - y0) * t) * dpr;
+            pc.pressure = 1f;
+            pc.size = 1f;
+            MotionEvent ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1,
+                new MotionEvent.PointerProperties[] {pp}, new MotionEvent.PointerCoords[] {pc}, 0, 0, 1f, 1f, 0, 0, source, 0);
+            inst.sendPointerSync(ev);
+            ev.recycle();
+            Thread.sleep(25);
+        }
+        Thread.sleep(700);
+    }
+
+    /** The document's marks as saved on the tablet: [[kind, colour, quoted text, points], ...]. */
+    private String marks() throws Exception {
+        eval("window.__m=null;var q=indexedDB.open('readaloud');q.onsuccess=function(){var db=q.result;"
+            + "var g=db.transaction('annotations').objectStore('annotations').getAll();g.onsuccess=function(){"
+            + "window.__m=JSON.stringify(g.result.map(function(a){return [a.kind||'highlight',a.color,a.quote,a.stroke?a.stroke.pts.length/2:0]}));db.close();}};return 1;");
+        return waitFor("the saved marks", "window.__m", 10_000);
+    }
+
+    private double num(String js) throws Exception {
+        return Double.parseDouble(decode(eval("return String(" + js + ")")));
+    }
+
+    @Test
+    public void c_sPenMarksTheWordsItIsDraggedOver_andScrollsEverywhereElse() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            String card = "[].filter.call(document.querySelectorAll('.card'),function(c){return /App Test Memo/.test(c.textContent)})[0]";
+            waitFor("the first document", card, 30_000);
+            eval(card + ".querySelector('.card-title').click();return 1;");
+            waitFor("the PDF page", "document.querySelector('.pv-page.drawn canvas')", 60_000);
+            waitFor("the tool panel", "(function(){var t=document.querySelector('.tools');return t&&!t.hidden&&t.querySelectorAll('button').length})()", 15_000);
+            eval("window.scrollTo(0,0);return 1;");
+            String before = marks();
+
+            // ---- the highlighter, in green: it stays on that colour ----
+            click(".tools [data-tool=hand]");
+            click(".tools [data-tool=highlight]");
+            click(".tools [data-tool=highlight]");
+            waitFor("the colours", "(function(){var f=document.querySelector('.tools-fly');return f&&!f.hidden&&f.querySelectorAll('.ann-dot').length>=12})()", 10_000);
+            click(".tools-fly .ann-dot[aria-label='Green']");
+            assertEquals("\"highlight\"", eval("return document.querySelector('.pv').dataset.tool"));
+
+            // ---- drag the pen over the second half of a line: only those words are marked, and the page stays put ----
+            String line = "(function(){var e=document.querySelectorAll('.pv-page.drawn .pv-text span');for(var i=0;i<e.length;i++){"
+                + "if(/Cash stayed/.test(e[i].textContent)){var b=e[i].getBoundingClientRect();return [b.left,b.top,b.width,b.height];}}return null;})()";
+            waitFor("the line of text", line, 15_000);
+            double lx = num(line + "[0]"), ly = num(line + "[1]"), lw = num(line + "[2]"), lh = num(line + "[3]");
+            double scroll0 = num("window.scrollY");
+            drag(MotionEvent.TOOL_TYPE_STYLUS, lx + lw * 0.64, ly + lh / 2, lx + lw * 0.97, ly + lh / 2);
+            String afterPen = marks();
+            System.out.println("READALOUD pen drag: before " + before + " after " + afterPen + " scrolled " + (num("window.scrollY") - scroll0));
+            org.json.JSONArray list = new org.json.JSONArray(afterPen);
+            assertEquals("one new mark", new org.json.JSONArray(before).length() + 1, list.length());
+            org.json.JSONArray made = null;
+            for (int i = 0; i < list.length(); i++) if ("#9be28a".equals(list.getJSONArray(i).getString(1))) made = list.getJSONArray(i);
+            assertNotNull("a green highlight was made by the pen", made);
+            assertEquals("highlight", made.getString(0));
+            assertTrue("only the words under the pen: " + made.getString(2), made.getString(2).contains("stayed") && !made.getString(2).contains("Rates"));
+            assertEquals("the page did not scroll while the pen marked", scroll0, num("window.scrollY"), 2.0);
+            assertEquals("no popup after a pen stroke", "true", eval("return document.querySelector('.ann-pop').hidden"));
+
+            // ---- the pen on an empty part of the page scrolls it and marks nothing ----
+            double vw = num("window.innerWidth"), vh = num("window.innerHeight");
+            double room = num("document.documentElement.scrollHeight-window.innerHeight");
+            double blankY = Math.min(vh - 260, ly + lh + 320);
+            drag(MotionEvent.TOOL_TYPE_STYLUS, vw / 2, blankY, vw / 2, blankY - 180);
+            double scrolled = num("window.scrollY") - scroll0;
+            System.out.println("READALOUD pen off the text: scrolled " + scrolled + " of " + room + " possible; marks " + marks());
+            assertEquals("no mark from a pen drag off the text", list.length(), new org.json.JSONArray(marks()).length());
+            if (room > 150) assertTrue("the pen scrolled the page: " + scrolled, scrolled > 40);
+
+            // ---- a finger over the text scrolls too (fingers never mark unless that is switched on) ----
+            eval("window.scrollTo(0,0);return 1;");
+            Thread.sleep(600);
+            ly = num(line + "[1]");
+            drag(MotionEvent.TOOL_TYPE_FINGER, lx + lw * 0.3, ly + lh / 2, lx + lw * 0.35, ly + lh / 2 - 90);
+            double fingerScroll = num("window.scrollY");
+            System.out.println("READALOUD finger on the text: scrolled " + fingerScroll);
+            assertEquals("no mark from a finger", list.length(), new org.json.JSONArray(marks()).length());
+            if (room > 150) assertTrue("the finger scrolled the page: " + fingerScroll, fingerScroll > 20);
+
+            // ---- the pen tool draws; the eraser rubs it out; undo brings it back ----
+            eval("window.scrollTo(0,0);return 1;");
+            Thread.sleep(600);
+            click(".tools [data-tool=pen]");
+            scroll0 = num("window.scrollY");
+            ly = num(line + "[1]");
+            double drawY = Math.min(vh - 260, ly + lh + 260);
+            drag(MotionEvent.TOOL_TYPE_STYLUS, vw / 2 - 150, drawY, vw / 2 + 150, drawY + 40);
+            waitFor("the drawing on the page", "document.querySelectorAll('.pv-ink path').length", 10_000);
+            assertEquals("the page did not scroll while drawing", scroll0, num("window.scrollY"), 2.0);
+            String drawn = marks();
+            System.out.println("READALOUD drawing: " + drawn);
+            assertTrue(drawn, drawn.contains("\"ink\""));
+            click(".tools [data-tool=eraser]");
+            drag(MotionEvent.TOOL_TYPE_STYLUS, vw / 2, drawY - 60, vw / 2, drawY + 100);
+            waitFor("the drawing to be rubbed out", "document.querySelectorAll('.pv-ink path').length===0", 10_000);
+            assertFalse(marks().contains("\"ink\""));
+            click(".tools [aria-label=Undo]");
+            waitFor("undo to bring the drawing back", "document.querySelectorAll('.pv-ink path').length===1", 10_000);
+
+            // Tidy up: remove the drawing again and go back to plain reading.
+            click(".tools [aria-label=Undo]");
+            waitFor("the drawing to be gone", "document.querySelectorAll('.pv-ink path').length===0", 10_000);
+            click(".tools [data-tool=hand]");
+            assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
         }
     }
 
