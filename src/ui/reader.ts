@@ -332,7 +332,12 @@ class ReaderView implements ReaderControls {
     this.annotator.setTool(tool);
     this.tools.setTool(tool);
     if (remember) updateSettings({ tool });
-    if (!quiet) toast(TOOL_HINT[tool], 3200, 'tool');
+    // Each tool explains itself the first few times it is picked.
+    const seen = settings().toolHints[tool] ?? 0;
+    if (!quiet && seen < 3) {
+      toast(TOOL_HINT[tool], 3600, 'tool');
+      updateSettings({ toolHints: { ...settings().toolHints, [tool]: seen + 1 } });
+    }
   }
 
   private jumpTo(a: Annotation) {
@@ -482,6 +487,10 @@ class ReaderView implements ReaderControls {
     on(window, 'pointerup', up, { passive: true });
     on(window, 'pointercancel', up, { passive: true });
     on(window, 'wheel', () => { down(); up(); }, { passive: true });
+    // A pen held just above the page is about to mark: keep the page still under it.
+    on(window, 'pointermove', (e: PointerEvent) => {
+      if (e.pointerType === 'pen' && e.buttons === 0 && this.annotator.tool !== 'hand') { down(); up(); }
+    }, { passive: true });
 
     on(document, 'keydown', (e: KeyboardEvent) => {
       if ((e.target as Element)?.closest?.('input, select, textarea, dialog')) return;

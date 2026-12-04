@@ -85,9 +85,6 @@ export class Annotator {
   private block = false;
   private pan: Map<number, { x: number; y: number }> | null = null;
   private raf = 0;
-  private hoverRaf = 0;
-  private hoverXY: [number, number] = [0, 0];
-  private blockTimer: ReturnType<typeof setTimeout> | null = null;
 
   private undoStack: Change[][] = [];
   private redoStack: Change[][] = [];
@@ -126,7 +123,6 @@ export class Annotator {
     this.tool = tool;
     this.abortGesture();
     this.hide();
-    this.setPenBlock(false);
     if (tool !== 'hand') window.getSelection()?.removeAllRanges();
     this.showTool();
   }
@@ -176,17 +172,17 @@ export class Annotator {
     on(view.el, 'pointerup', (e: PointerEvent) => this.onUp(e, false));
     on(view.el, 'pointercancel', (e: PointerEvent) => this.onUp(e, true));
     on(view.el, 'lostpointercapture', (e: PointerEvent) => { if (this.gesture?.id === e.pointerId) this.onUp(e, true); });
-    on(view.el, 'pointerleave', (e: PointerEvent) => { if (e.pointerType === 'pen') this.setPenBlock(false); });
     // The pen also produces touch events. A pointerdown always arrives just
     // before its touchstart, so by now we know whether this touch is making
     // a mark; cancelling the touchstart then stops the page from scrolling.
     on(view.el, 'touchstart', (e: TouchEvent) => { if (this.block && e.cancelable) e.preventDefault(); }, { passive: false });
-    on(view.el, 'contextmenu', (e: Event) => { if (this.gesture) e.preventDefault(); });
+    on(view.el, 'contextmenu', (e: Event) => {
+      if (this.gesture || (e as PointerEvent).pointerType === 'pen') e.preventDefault();
+    });
   }
 
   detach() {
     this.abortGesture();
-    this.setPenBlock(false);
     this.cleanups.forEach((c) => c());
     this.cleanups = [];
     this.hide();
@@ -207,16 +203,16 @@ export class Annotator {
   }
 
   private toolFor(e: PointerEvent): Tool {
-    // The eraser end / eraser button of a pen.
-    if (e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0)) return 'eraser';
-    return this.activeTool();
+    // While a marking tool is on, the eraser end of a pen (or its side button held down) rubs out.
+    const tool = this.activeTool();
+    if (tool !== 'hand' && e.pointerType === 'pen' && (e.button === 5 || e.button === 2 || (e.buttons & (32 | 2)) !== 0)) return 'eraser';
+    return tool;
   }
 
   private onDown(e: PointerEvent) {
     this.block = false;
     const view = this.view;
     if (!view) return;
-    if (e.pointerType === 'touch') this.setPenBlock(false);
     if (this.gesture) {
       if (e.pointerType === 'touch') {
         // Nothing scrolls while a mark is being made (a resting hand, for one).
@@ -290,7 +286,6 @@ export class Annotator {
     if (!view) return;
     if (!g) {
       if (this.pan) this.movePan(e);
-      else if (e.pointerType === 'pen' && e.buttons === 0) this.penHover(e);
       return;
     }
     if (e.pointerId !== g.id) return;
@@ -436,36 +431,6 @@ export class Annotator {
     p.y = e.clientY;
     window.scrollBy(0, -dy / this.pan.size);
     if (this.view) this.view.el.scrollLeft -= dx / this.pan.size;
-  }
-
-  // While the pen hovers over something it would mark, the page is told not
-  // to scroll for the touch that follows. (The touchstart check above does
-  // the same job a moment later; two safeguards are better than one.)
-  private penHover(e: PointerEvent) {
-    this.hoverXY = [e.clientX, e.clientY];
-    if (this.hoverRaf) return;
-    this.hoverRaf = requestAnimationFrame(() => {
-      this.hoverRaf = 0;
-      this.setPenBlock(this.wouldMark(this.hoverXY[0], this.hoverXY[1]));
-    });
-  }
-
-  private wouldMark(x: number, y: number): boolean {
-    const view = this.view;
-    if (!view) return false;
-    const tool = this.activeTool();
-    if (TEXT_KIND[tool]) return !!view.locate(x, y);
-    if (tool === 'pen') return !!view.pagePoint?.(x, y);
-    if (tool === 'eraser') return view.pagePoint ? !!view.pagePoint(x, y) : !!view.locate(x, y);
-    return false;
-  }
-
-  private setPenBlock(on: boolean) {
-    if (this.blockTimer) clearTimeout(this.blockTimer);
-    this.blockTimer = null;
-    this.view?.el.classList.toggle('pen-block', on);
-    // If the pen goes away without a word, give scrolling back to the fingers.
-    if (on) this.blockTimer = setTimeout(() => this.view?.el.classList.remove('pen-block'), 1500);
   }
 
   // ---------- finding marks ----------

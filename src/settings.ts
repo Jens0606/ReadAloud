@@ -38,6 +38,8 @@ export interface Settings {
   toolPos: { x: number; y: number } | null;
   /** Let a finger mark and draw like the pen (then two fingers scroll). */
   fingerDraws: boolean;
+  /** How often each tool's short explanation has been shown (it stops after a few times). */
+  toolHints: Partial<Record<Tool, number>>;
   /** How hard the tablet works when preparing audio in the background. */
   effort: Effort;
   /** Only prepare audio while the tablet is charging. */
@@ -78,6 +80,7 @@ const DEFAULTS: Settings = {
   toolsOpen: true,
   toolPos: null,
   fingerDraws: false,
+  toolHints: {},
   effort: 'balanced',
   prepOnlyCharging: false,
 };

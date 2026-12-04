@@ -294,7 +294,6 @@ body:has(.player) #toasts { bottom: 150px; }
 }
 .pv-sticky .icon { width: 100%; height: 100%; fill: var(--c); stroke-width: 1.3; display: block; }
 /* The pen is over something it will mark: the touch that follows must not scroll. */
-.pv.pen-block, .reader-text.pen-block { touch-action: none; }
 .pv[data-tool='pen'] .pv-page, .pv[data-tool='pen'] .pv-text span { cursor: crosshair; }
 .pv[data-tool='eraser'] .pv-page, .pv[data-tool='eraser'] .pv-text span { cursor: cell; }
 .pv[data-tool='note'] .pv-page, .pv[data-tool='note'] .pv-text span { cursor: copy; }
