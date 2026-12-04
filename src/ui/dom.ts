@@ -57,6 +57,12 @@ const ICONS: Record<string, string> = {
   redo: '<path d="M16 5l4.500 4.500L16 14"/><path d="M20 9.500h-9.500a6 6 0 0 0 0 12H15"/>',
   grip: '<circle cx="9" cy="8" r="1.300" fill="currentColor"/><circle cx="15" cy="8" r="1.300" fill="currentColor"/><circle cx="9" cy="12" r="1.300" fill="currentColor"/><circle cx="15" cy="12" r="1.300" fill="currentColor"/><circle cx="9" cy="16" r="1.300" fill="currentColor"/><circle cx="15" cy="16" r="1.300" fill="currentColor"/>',
   dots: '<circle cx="5" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="19" cy="12" r="1.600" fill="currentColor"/>',
+  search: '<circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5"/>',
+  bookmark: '<path d="M7 3.500h10a1 1 0 0 1 1 1V21l-6-4.500L6 21V4.500a1 1 0 0 1 1-1z"/>',
+  contents: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.500" cy="6" r="1.200" fill="currentColor"/><circle cx="4.500" cy="12" r="1.200" fill="currentColor"/><circle cx="4.500" cy="18" r="1.200" fill="currentColor"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  return: '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 5 5v2"/>',
 };
 
 export function icon(name: keyof typeof ICONS | string): SVGSVGElement {
@@ -79,8 +85,11 @@ export function relativeTime(ts: number | null): string {
   return 'Opened ' + new Date(ts).toLocaleDateString();
 }
 
-/** Shows a short message. A message with a `key` replaces the one before it with the same key. */
-export function toast(message: string, ms = 3500, key?: string) {
+/**
+ * Shows a short message. A message with a `key` replaces the one before it
+ * with the same key; an `action` adds a button to the message.
+ */
+export function toast(message: string, ms = 3500, key?: string, action?: { label: string; run: () => void }) {
   let host = document.getElementById('toasts');
   if (!host) {
     host = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' });
@@ -88,6 +97,12 @@ export function toast(message: string, ms = 3500, key?: string) {
   }
   if (key) host.querySelectorAll(`[data-key="${key}"]`).forEach((t) => t.remove());
   const t = h('div', { class: 'toast', 'data-key': key }, message);
+  if (action) {
+    const b = h('button', { class: 'toast-btn', type: 'button' }, action.label);
+    b.onclick = () => { t.remove(); action.run(); };
+    t.classList.add('with-action');
+    t.append(b);
+  }
   host.append(t);
   setTimeout(() => t.remove(), ms);
 }

@@ -94,6 +94,7 @@ export class ToolPanel {
   }
 
   destroy() {
+    this.o.host.classList.remove('tools-left', 'tools-right');
     this.cleanups.forEach((c) => c());
     this.el.remove();
     this.fly.remove();
@@ -106,7 +107,19 @@ export class ToolPanel {
   setOpen(open: boolean) {
     this.el.hidden = !open;
     if (open) this.place();
-    else this.closeFly();
+    else {
+      this.closeFly();
+      this.markSide();
+    }
+  }
+
+  /** Tells the page which edge the panel sits against, so text can make room for it. */
+  private markSide() {
+    const r = this.el.getBoundingClientRect();
+    const open = !this.el.hidden;
+    this.o.host.classList.toggle('tools-left', open && r.left < 28);
+    this.o.host.classList.toggle('tools-right', open && r.right > window.innerWidth - 28);
+    this.o.host.style.setProperty('--tools-w', `${Math.round(r.width + 12)}px`);
   }
 
   setTool(tool: Tool) {
@@ -156,6 +169,7 @@ export class ToolPanel {
     this.el.style.left = `${Math.round(8 + (maxX - 8) * pos.x)}px`;
     this.el.style.top = `${Math.round(b.top + (maxY - b.top) * pos.y)}px`;
     if (!this.fly.hidden) this.placeFly();
+    this.markSide();
   }
 
   private bindDrag(grip: HTMLElement) {
@@ -190,6 +204,7 @@ export class ToolPanel {
           y: maxY > b.top ? Math.max(0, Math.min(1, (r.top - b.top) / (maxY - b.top))) : 0,
         },
       });
+      this.markSide();
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);

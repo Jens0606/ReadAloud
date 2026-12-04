@@ -38,6 +38,8 @@ export class TextView implements DocView {
   private sentenceEls: HTMLElement[] = [];
   private paraEls: HTMLElement[] = [];
   private active: HTMLElement | null = null;
+  /** One entry per page that has text: its element and its first and last sentence. */
+  private sections: { page: number; el: HTMLElement; marker: HTMLElement; first: number; last: number }[] = [];
 
   constructor(model: TextModel) {
     const article = h('article', { class: 'reader-text', lang: 'en' });
@@ -47,10 +49,14 @@ export class TextView implements DocView {
     for (const p of paras) {
       let section = pages.get(p.page);
       if (!section) {
-        section = h('section', { class: 'page', 'data-page': p.page }, h('div', { class: 'page-marker' }, `Page ${p.page}`));
+        const marker = h('div', { class: 'page-marker' }, `Page ${p.page}`);
+        section = h('section', { class: 'page', 'data-page': p.page }, marker);
         pages.set(p.page, section);
         frag.append(section);
+        this.sections.push({ page: p.page, el: section, marker, first: p.firstSentence, last: p.firstSentence - 1 });
       }
+      const sec = this.sections[this.sections.length - 1];
+      sec.last = Math.max(sec.last, p.firstSentence + p.sentenceCount - 1);
       const pe = h('p', { 'data-p': p.index, 'data-o': 0 });
       let cursor = 0;
       for (let k = 0; k < p.sentenceCount; k++) {
@@ -159,11 +165,63 @@ export class TextView implements DocView {
     if (section) window.scrollTo({ top: Math.max(0, window.scrollY + section.getBoundingClientRect().top - 84), behavior });
   }
 
+  private findHits: TextRange[] | null = null;
+  private findRanges: (Range | null)[] = [];
+
+  setSearch(hits: TextRange[], current: number) {
+    if (hits !== this.findHits) {
+      this.findHits = hits;
+      this.findRanges = hits.map((r) => this.rangesOf([r])[0] ?? null);
+      paintHighlight('find', this.findRanges.filter((r): r is Range => !!r), 4);
+    }
+    const cur = this.findRanges[current];
+    paintHighlight('find-cur', cur ? [cur] : [], 6);
+  }
+
+  /** The page section at a height on screen (the last one when below them all). */
+  private sectionAt(y: number) {
+    const secs = this.sections;
+    let lo = 0;
+    let hi = secs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (secs[mid].el.getBoundingClientRect().bottom <= y) lo = mid + 1;
+      else hi = mid;
+    }
+    return secs[Math.min(lo, secs.length - 1)];
+  }
+
+  pageAtY(y: number): number | null {
+    return this.sectionAt(y)?.page ?? null;
+  }
+
+  sentenceAtY(y: number): number | null {
+    // First the page (pages off screen are not laid out in detail), then the sentence on it.
+    const sec = this.sectionAt(y);
+    if (!sec || sec.last < sec.first) return null;
+    let a = sec.first;
+    let b = sec.last;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      const r = this.sentenceEls[mid]?.getBoundingClientRect();
+      if (!r || r.bottom <= y) a = mid + 1;
+      else b = mid;
+    }
+    return a;
+  }
+
+  setBookmarks(pages: number[]) {
+    const on = new Set(pages);
+    for (const s of this.sections) s.marker.classList.toggle('bookmarked', on.has(s.page));
+  }
+
   destroy() {
     this.clearWord();
     this.setPreview(null);
     for (const name of this.painted) paintHighlight(name, []);
     paintHighlight('hl-note', []);
+    paintHighlight('find', []);
+    paintHighlight('find-cur', []);
     this.el.remove();
   }
 }

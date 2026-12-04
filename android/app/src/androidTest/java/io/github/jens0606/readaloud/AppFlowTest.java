@@ -393,6 +393,61 @@ public class AppFlowTest {
         }
     }
 
+    @Test
+    public void d_goTo_bookmarks_andSearch() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            String card = "[].filter.call(document.querySelectorAll('.card'),function(c){return /App Test Memo/.test(c.textContent)})[0]";
+            waitFor("the first document", card, 30_000);
+            eval(card + ".querySelector('.card-title').click();return 1;");
+            waitFor("the PDF page", "document.querySelector('.pv-page.drawn canvas')", 60_000);
+            eval("window.scrollTo(0,0);return 1;");
+
+            // ---- the Go to panel: chapters (or a clear message), and the page box ----
+            click(".topbar [aria-label^='Go to']");
+            String list = waitFor("the chapter list", "(function(){var n=document.querySelector('.nav');if(!n||getComputedStyle(n).display==='none')return null;"
+                + "var items=n.querySelectorAll('.nav-item').length,empty=n.querySelector('.notes-empty');"
+                + "if(empty&&/Looking/.test(empty.textContent))return null;return items?('chapters:'+items+' '+n.querySelector('.nav-item').textContent):(empty?'empty:'+empty.textContent:null)})()", 30_000);
+            System.out.println("READALOUD go to: " + list);
+            eval("var i=document.querySelector('.nav-page-input');i.value='1';i.form.requestSubmit();return 1;");
+            waitFor("the jump message", "[].some.call(document.querySelectorAll('.toast'),function(t){return /Page 1/.test(t.textContent)})", 10_000);
+
+            // ---- a bookmark on this page: the ribbon shows, it is listed, and it is saved ----
+            String saved = "(function(){if(!window.__bm){window.__bm='?';var q=indexedDB.open('readaloud');q.onsuccess=function(){var d=q.result;"
+                + "var g=d.transaction('docs').objectStore('docs').getAll();g.onsuccess=function(){window.__bm=String(g.result.reduce(function(n,x){return n+(x.bookmarks||[]).length},0));d.close();};};}"
+                + "var v=window.__bm;if(v!=='?'){window.__bm=null;return 'n'+v;}return null;})()";
+            String had = waitFor("the saved bookmarks", saved, 10_000);
+            click(".topbar .bm");
+            waitFor("the ribbon on the page", "document.querySelector('.pv-bookmark')", 10_000);
+            assertEquals("\"true\"", eval("return document.querySelector('.topbar .bm').getAttribute('aria-pressed')"));
+            click(".nav-tab[data-tab=bookmarks]");
+            waitFor("the bookmark in the list", "document.querySelectorAll('.nav-row').length===1", 10_000);
+            Thread.sleep(500);
+            String now = waitFor("the saved bookmarks", saved, 10_000);
+            System.out.println("READALOUD bookmarks saved: " + had + " -> " + now);
+            assertEquals("one bookmark was saved", Integer.parseInt(had.substring(1)) + 1, Integer.parseInt(now.substring(1)));
+            click(".topbar .bm");
+            waitFor("the ribbon to go", "!document.querySelector('.pv-bookmark')", 10_000);
+
+            // ---- search: the word is found and shown on the page; a word that is not there says so ----
+            click(".topbar [aria-label='Search this document']");
+            waitFor("the search box", "(function(){var f=document.querySelector('.find');return f&&!f.hidden})()", 10_000);
+            eval("var i=document.querySelector('.find-input');i.value='CASH';i.dispatchEvent(new Event('input',{bubbles:true}));return 1;");
+            String count = waitFor("the search result", "(function(){var c=document.querySelector('.find-count').textContent;return /of/.test(c)?c:null})()", 10_000);
+            System.out.println("READALOUD search: " + count + " boxes " + eval("return document.querySelectorAll('.pv-find').length"));
+            assertEquals("1 of 1", count);
+            assertEquals("1", eval("return document.querySelectorAll('.pv-find.cur').length"));
+            click(".find [aria-label='List all places found']");
+            waitFor("the result in the list", "(function(){var h=document.querySelector('.nav-item.hit');return h&&/Cash/.test(h.textContent)})()", 10_000);
+            eval("var i=document.querySelector('.find-input');i.value='zebra';i.dispatchEvent(new Event('input',{bubbles:true}));return 1;");
+            waitFor("the not-found message", "/Not found/.test(document.querySelector('.find-count').textContent)", 10_000);
+            click(".find [aria-label='Close search']");
+            waitFor("the search marks to go", "document.querySelectorAll('.pv-find').length===0&&document.querySelector('.find').hidden", 10_000);
+            click(".nav [aria-label^='Close']");
+            assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
+        }
+    }
+
     /** evaluateJavascript returns JSON: turn a JSON string back into its text. */
     private static String decode(String v) {
         try {

@@ -1,14 +1,19 @@
 import { getDoc, getFile, getText, updateDoc } from '../db';
-import { notesMarkdown } from '../annotations';
+import { newId, notesMarkdown } from '../annotations';
+import { chapterAt, detectChapters, firstSentenceOfPage, outlineChapters, type Chapter } from '../chapters';
+import { Finder } from '../search';
 import { exportHighlightedPdf, ProtectedPdfError } from '../export-pdf';
 import { openPdf } from '../extract';
 import { saveFile, shareFile } from '../files';
 import { Geometry } from '../geometry';
 import { reextract } from '../importer';
-import { GEOMETRY_VERSION, type Annotation, type DocText } from '../types';
+import { GEOMETRY_VERSION, type Annotation, type Bookmark, type DocText, type TextRange } from '../types';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Annotator } from './annotate';
 import { NotesPanel } from './notes';
+import { NavPanel, type NavTab } from './navpanel';
+import { FindBar } from './findbar';
+import { promptDialog } from './dialogs';
 import { ToolPanel } from './toolpanel';
 import { PageView } from './pageview';
 import { TextView } from './textview';
@@ -86,6 +91,20 @@ class ReaderView implements ReaderControls {
   private annotator: Annotator;
   private notes: NotesPanel;
   private tools!: ToolPanel;
+  private nav: NavPanel;
+  private find: FindBar;
+  private finder: Finder;
+  private hits: TextRange[] = [];
+  private hitsMore = false;
+  private hitIndex = -1;
+  private chapters: Chapter[] | null = null;
+  private chaptersLoading: Promise<Chapter[]> | null = null;
+  /** Where the reader was before the last jump, so they can go back. */
+  private before: { sentence: number; y: number; view: DocView } | null = null;
+  private whereTimer: ReturnType<typeof setTimeout> | null = null;
+  private navBtn!: HTMLButtonElement;
+  private findBtn!: HTMLButtonElement;
+  private bookmarkBtn!: HTMLButtonElement;
   private toolsBtn!: HTMLButtonElement;
   private notesBtn!: HTMLButtonElement;
   private viewBtn!: HTMLButtonElement;
@@ -165,7 +184,29 @@ class ReaderView implements ReaderControls {
       onExportNotes: (mode) => this.exportNotes(mode),
       onClose: () => this.toggleNotes(false),
     });
-    root.append(this.notes.el);
+    this.finder = new Finder(model);
+    this.nav = new NavPanel({
+      pageCount: meta.pageCount,
+      onPage: (n) => this.jump(firstSentenceOfPage(model, n), `Page ${n}`, n),
+      onChapter: (c) => this.jump(c.sentence, c.title, c.page),
+      onBookmark: (b) => this.jump(b.sentence, `Bookmark on page ${b.page}`, b.page),
+      onAddBookmark: () => this.toggleBookmark(true),
+      onRenameBookmark: (b) => this.renameBookmark(b),
+      onDeleteBookmark: (b) => this.removeBookmark(b),
+      onHit: (i) => this.showHit(i, true),
+      onOpenSearch: () => this.openFind(),
+      onBack: () => this.goBack(),
+      onTab: (t) => { if (t === 'chapters') this.loadChapters(); },
+      onClose: () => this.toggleNav(false),
+    });
+    this.find = new FindBar({
+      onQuery: (q) => this.runFind(q),
+      onStep: (d) => this.stepFind(d),
+      onList: () => this.toggleNav(true, 'search'),
+      onClose: () => this.closeFind(),
+    });
+    this.nav.setBookmarks(this.bookmarks());
+    root.append(this.notes.el, this.nav.el, this.find.el);
     this.toggleNotes(settings().notesOpen && window.innerWidth >= 1100, false);
     this.bindEvents();
     this.initVoice();
@@ -194,7 +235,8 @@ class ReaderView implements ReaderControls {
     this.view = null;
     this.playerRO?.disconnect();
     this.cleanups.forEach((c) => c());
-    this.root.classList.remove('notes-open', 'tools-open', 'view-pages', 'view-text', 'is-playing');
+    if (this.whereTimer) clearTimeout(this.whereTimer);
+    this.root.classList.remove('notes-open', 'nav-open', 'tools-open', 'view-pages', 'view-text', 'is-playing');
     const pdf = this.pdf;
     this.pdf = null;
     pdf?.destroy().catch(() => {});
@@ -276,6 +318,8 @@ class ReaderView implements ReaderControls {
     // Drawing and sticky notes go on the real pages only.
     if (kind === 'text' && (this.annotator.tool === 'pen' || this.annotator.tool === 'note')) this.chooseTool('hand', true);
     next.setAnnotations(this.annotator.list);
+    next.setBookmarks(this.bookmarks().map((b) => b.page));
+    next.setSearch(this.hits, this.hitIndex);
     next.setActiveSentence(this.narrator.index);
     // Wait a frame so sizes are known, then go to the reading position
     // (a document that has not been started opens at the very top: the cover).
@@ -283,6 +327,7 @@ class ReaderView implements ReaderControls {
     if (this.view !== next) return;
     if (this.narrator.index === 0) window.scrollTo(0, 0);
     else next.scrollToSentence(this.narrator.index, 'instant' as ScrollBehavior);
+    this.updateWhere();
   }
 
   // ---------- highlights & notes ----------
@@ -302,6 +347,7 @@ class ReaderView implements ReaderControls {
 
   private toggleNotes(open?: boolean, remember = true) {
     const on = open ?? !this.root.classList.contains('notes-open');
+    if (on) this.toggleNav(false);
     this.root.classList.toggle('notes-open', on);
     this.notesBtn.setAttribute('aria-pressed', String(on));
     if (remember) updateSettings({ notesOpen: on });
@@ -346,6 +392,194 @@ class ReaderView implements ReaderControls {
     if (r) this.view.scrollToRange(r, 'smooth');
     else this.view.scrollToPage(a.page, a.at?.y ?? a.stroke?.pts[1] ?? null, 'smooth');
     if (window.innerWidth < 1100) this.toggleNotes(false, false);
+  }
+
+  // ---------- getting around: chapters, pages, bookmarks, search ----------
+
+  private bookmarks(): Bookmark[] {
+    return this.meta.bookmarks ?? [];
+  }
+
+  /** The "Go to" panel shares its place with the notes panel. */
+  private toggleNav(open?: boolean, tab?: NavTab) {
+    const on = open ?? !this.root.classList.contains('nav-open');
+    if (on) this.toggleNotes(false, false);
+    this.root.classList.toggle('nav-open', on);
+    this.navBtn.setAttribute('aria-pressed', String(on));
+    if (!on) return;
+    if (tab) this.nav.setTab(tab);
+    if (this.nav.tab === 'chapters') this.loadChapters();
+    this.updateWhere();
+  }
+
+  /** The PDF's own chapter list, or headings found in the text. Looked up once, when first needed. */
+  private loadChapters(): Promise<Chapter[]> {
+    if (this.chapters) return Promise.resolve(this.chapters);
+    this.chaptersLoading ??= (async () => {
+      let list: Chapter[] = [];
+      try {
+        const pdf = await this.ensurePdf();
+        if (pdf) list = await outlineChapters(pdf, this.model);
+      } catch (e) {
+        console.warn('[reader] could not read the chapter list', e);
+      }
+      if (list.length < 2) {
+        const found = detectChapters(this.text, this.model);
+        if (found.length > list.length) list = found;
+      }
+      this.chapters = list;
+      if (!this.disposed) {
+        this.nav.setChapters(list);
+        this.updateWhere();
+      }
+      return list;
+    })();
+    return this.chaptersLoading;
+  }
+
+  /** The page that fills the middle of the screen, and the first sentence shown of it. */
+  private here(): { sentence: number; page: number } {
+    const top = 72;
+    const bottom = window.innerHeight - 130;
+    let sentence = this.view?.sentenceAtY(top + 24) ?? this.narrator.index;
+    const page = this.view?.pageAtY((top + bottom) / 2) ?? this.pageOf(sentence);
+    if (this.pageOf(sentence) < page) sentence = firstSentenceOfPage(this.model, page);
+    return { sentence, page };
+  }
+
+  /** Keeps the bookmark button, the page box and the chapter list in step with what is on screen. */
+  private updateWhere() {
+    if (!this.view || this.disposed) return;
+    const { sentence, page } = this.here();
+    const marked = this.bookmarks().some((b) => b.page === page);
+    this.bookmarkBtn.setAttribute('aria-pressed', String(marked));
+    this.bookmarkBtn.setAttribute('aria-label', marked ? `Remove the bookmark from page ${page}` : `Bookmark page ${page}`);
+    this.bookmarkBtn.title = marked ? 'Remove bookmark' : 'Bookmark this page';
+    if (!this.root.classList.contains('nav-open')) return;
+    this.nav.setPage(page);
+    if (this.chapters) this.nav.setCurrentChapter(chapterAt(this.chapters, sentence));
+  }
+
+  /**
+   * Goes to another place in the document. Listening moves there too (like
+   * dragging the position bar), and the way back is offered.
+   */
+  private jump(sentence: number, label: string, page?: number) {
+    const view = this.view;
+    if (!view || this.model.sentences.length === 0) return;
+    const from = this.narrator.index;
+    this.before = { sentence: from, y: window.scrollY, view };
+    this.narrator.seek(sentence);
+    const at = this.narrator.index;
+    if ((page !== undefined && this.pageOf(at) !== page) || !view.sentenceRect(at)) view.scrollToPage(page ?? this.pageOf(at), null, 'instant');
+    else view.scrollToSentence(at, 'instant');
+    this.nav.setBack(`Back to page ${this.pageOf(from)}`);
+    if (window.innerWidth < 1100) this.toggleNav(false);
+    toast(label.length > 70 ? label.slice(0, 68) + '…' : label, 6000, 'jump', { label: 'Go back', run: () => this.goBack() });
+    this.updateWhere();
+  }
+
+  private goBack() {
+    const b = this.before;
+    if (!b || !this.view) return;
+    this.before = null;
+    this.nav.setBack(null);
+    this.narrator.seek(b.sentence);
+    if (b.view === this.view) window.scrollTo({ top: b.y, behavior: 'instant' as ScrollBehavior });
+    else this.view.scrollToSentence(b.sentence, 'instant');
+    toast(`Back on page ${this.pageOf(b.sentence)}`, 2500, 'jump');
+    this.updateWhere();
+  }
+
+  private saveBookmarks(list: Bookmark[]) {
+    list = [...list].sort((a, b) => a.page - b.page || a.sentence - b.sentence);
+    this.meta = { ...this.meta, bookmarks: list };
+    updateDoc(this.meta.id, { bookmarks: list });
+    this.nav.setBookmarks(list);
+    this.view?.setBookmarks(list.map((b) => b.page));
+    this.updateWhere();
+  }
+
+  /** Adds a bookmark for the page on screen, or takes it away again (`addOnly`: never removes). */
+  private toggleBookmark(addOnly = false) {
+    const { sentence, page } = this.here();
+    const list = this.bookmarks();
+    const have = list.find((b) => b.page === page);
+    if (have) {
+      if (addOnly) return toast(`Page ${page} already has a bookmark.`, 3000, 'bm');
+      return this.removeBookmark(have);
+    }
+    // The words at that spot help to recognise the bookmark later.
+    const onPage = this.pageOf(sentence) === page && this.model.sentences[sentence];
+    const words = onPage ? onPage.text.replace(/\s+/g, ' ').trim() : '';
+    this.saveBookmarks([...list, {
+      id: newId(), page, sentence: onPage ? sentence : firstSentenceOfPage(this.model, page), name: '',
+      quote: words.length > 80 ? words.slice(0, 78).trimEnd() + '…' : words, createdAt: Date.now(),
+    }]);
+    toast(`Bookmark added on page ${page}.`, 3500, 'bm');
+  }
+
+  private removeBookmark(b: Bookmark) {
+    this.saveBookmarks(this.bookmarks().filter((x) => x.id !== b.id));
+    toast(`Bookmark removed from page ${b.page}.`, 6000, 'bm', {
+      label: 'Undo',
+      run: () => { if (!this.bookmarks().some((x) => x.id === b.id)) this.saveBookmarks([...this.bookmarks(), b]); },
+    });
+  }
+
+  private async renameBookmark(b: Bookmark) {
+    const name = await promptDialog('Name this bookmark', b.name || b.quote || `Page ${b.page}`);
+    if (name === null || this.disposed) return;
+    this.saveBookmarks(this.bookmarks().map((x) => (x.id === b.id ? { ...x, name: name.slice(0, 120) } : x)));
+  }
+
+  private openFind() {
+    this.find.open();
+    this.findBtn.setAttribute('aria-pressed', 'true');
+  }
+
+  private closeFind() {
+    this.find.close();
+    this.findBtn.setAttribute('aria-pressed', 'false');
+    this.runFind('');
+  }
+
+  private runFind(query: string) {
+    const q = query.replace(/\s+/g, ' ').trim();
+    const { hits, more } = this.finder.find(q);
+    // Start with the first place at or after what is on screen.
+    let idx = -1;
+    if (hits.length) {
+      const top = this.model.sentences[this.view?.sentenceAtY(84) ?? 0];
+      idx = top ? hits.findIndex((x) => x.p > top.para || (x.p === top.para && x.e > top.start)) : 0;
+      if (idx < 0) idx = 0;
+    }
+    this.hits = hits;
+    this.hitsMore = more;
+    this.hitIndex = idx;
+    this.view?.setSearch(hits, idx);
+    this.find.setCount(idx, hits.length, more);
+    this.nav.setResults(q ? {
+      query: q, hits, more,
+      snippet: (i) => ({ ...this.finder.snippet(hits[i]), page: this.model.paras[hits[i].p].page }),
+    } : null, idx);
+    if (idx >= 0) this.view?.scrollToRange(hits[idx], 'instant');
+  }
+
+  private showHit(i: number, fromList = false) {
+    const hit = this.hits[i];
+    if (!hit || !this.view) return;
+    this.hitIndex = i;
+    this.view.setSearch(this.hits, i);
+    this.view.scrollToRange(hit, 'instant');
+    this.find.setCount(i, this.hits.length, this.hitsMore);
+    this.nav.setCurrentHit(i);
+    if (fromList && window.innerWidth < 1100) this.toggleNav(false);
+  }
+
+  private stepFind(dir: 1 | -1) {
+    const n = this.hits.length;
+    if (n) this.showHit((this.hitIndex + dir + n) % n);
   }
 
   private async exportPdf(mode: 'save' | 'share') {
@@ -398,6 +632,12 @@ class ReaderView implements ReaderControls {
     };
     this.toolsBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Marking tools', title: 'Marking tools', 'aria-pressed': 'false' }, icon('highlighter'));
     this.toolsBtn.onclick = () => this.toggleTools();
+    this.findBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Search this document', title: 'Search', 'aria-pressed': 'false' }, icon('search'));
+    this.findBtn.onclick = () => (this.find.isOpen ? this.closeFind() : this.openFind());
+    this.bookmarkBtn = h('button', { class: 'icon-btn bm', type: 'button', 'aria-label': 'Bookmark this page', title: 'Bookmark this page', 'aria-pressed': 'false' }, icon('bookmark'));
+    this.bookmarkBtn.onclick = () => this.toggleBookmark();
+    this.navBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Go to: chapters, pages and bookmarks', title: 'Go to', 'aria-pressed': 'false' }, icon('contents'));
+    this.navBtn.onclick = () => this.toggleNav();
     this.notesBtn = h('button', { class: 'icon-btn with-count', type: 'button', 'aria-label': 'Notes and highlights', 'aria-pressed': 'false' },
       icon('note'), h('span', { class: 'count', hidden: true }));
     this.notesBtn.onclick = () => this.toggleNotes();
@@ -407,7 +647,8 @@ class ReaderView implements ReaderControls {
       type: 'range', class: 'seek', min: 0, max: Math.max(0, n - 1), step: 1, value: this.narrator.index,
       'aria-label': 'Position in document',
     });
-    this.status = h('div', { class: 'player-status' });
+    this.status = h('div', { class: 'player-status', role: 'button', tabindex: 0, title: 'Go to a page or chapter' });
+    this.status.onclick = () => this.toggleNav(true);
 
     const prev = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Previous sentence' }, icon('prev'));
     const next = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Next sentence' }, icon('next'));
@@ -454,6 +695,9 @@ class ReaderView implements ReaderControls {
         h('a', { href: '#/', class: 'icon-btn', 'aria-label': 'Back to library' }, icon('back')),
         h('h1', { class: 'doc-title' }, this.meta.title),
         h('div', { class: 'spacer' }),
+        this.findBtn,
+        this.bookmarkBtn,
+        this.navBtn,
         this.viewBtn,
         this.toolsBtn,
         this.notesBtn,
@@ -492,7 +736,19 @@ class ReaderView implements ReaderControls {
       if (e.pointerType === 'pen' && e.buttons === 0 && this.annotator.tool !== 'hand') { down(); up(); }
     }, { passive: true });
 
+    // The bookmark button, page box and chapter list follow what is on screen.
+    on(window, 'scroll', () => {
+      this.whereTimer ??= setTimeout(() => {
+        this.whereTimer = null;
+        this.updateWhere();
+      }, 160);
+    }, { passive: true });
+
     on(document, 'keydown', (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !(e.target as Element)?.closest?.('dialog')) {
+        e.preventDefault();
+        return this.openFind();
+      }
       if ((e.target as Element)?.closest?.('input, select, textarea, dialog')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -668,6 +924,8 @@ class ReaderView implements ReaderControls {
 
   private followSentence(i: number) {
     if (this.touching || this.annotator?.isOpen || this.annotator?.isMarking) return;
+    // While the reader is looking through search results, the page stays where they put it.
+    if (this.find.isOpen && this.hits.length > 0) return;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return; // never move text out from under a selection
     const r = this.view?.sentenceRect(i);

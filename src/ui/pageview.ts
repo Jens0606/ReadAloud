@@ -4,8 +4,9 @@
 // highlights all use the same paragraph offsets as the rest of the app.
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { setTextMeasurer, type Geometry, type PageRect } from '../geometry';
-import type { TextModel } from '../textmodel';
+import { sentenceAt, type TextModel } from '../textmodel';
 import { strokePath } from '../annotations';
+import { firstSentenceOfPage } from '../chapters';
 import { colorKey, hexOf, shownColor } from '../colors';
 import { kindOf, type Annotation, type DocText, type MarkKind, type TextRange } from '../types';
 import { h, icon } from './dom';
@@ -74,6 +75,10 @@ export class PageView implements DocView {
   private annEls = new Map<string, { stamp: number; els: Element[] }>();
   private previewEls: Element[] = [];
   private inkPreview: SVGPathElement | null = null;
+  private findHits: TextRange[] | null = null;
+  private findEls: HTMLElement[][] = [];
+  private findCur = -1;
+  private ribbons = new Map<number, HTMLElement>();
   private measure = document.createElement('canvas').getContext('2d')!;
   private layoutTimer: ReturnType<typeof setTimeout> | null = null;
   private pinch: { d0: number; z0: number; cx: number; cy: number } | null = null;
@@ -511,6 +516,60 @@ export class PageView implements DocView {
     if (!ps) return;
     if (!this.inkPreview) this.inkPreview = this.inkPath(ps, p.color, p.w, p.pts);
     else this.inkPreview.setAttribute('d', strokePath(p.pts));
+  }
+
+  // ---------- search and bookmarks ----------
+
+  setSearch(hits: TextRange[], current: number) {
+    if (hits !== this.findHits) {
+      this.findHits = hits;
+      for (const els of this.findEls) for (const e of els) e.remove();
+      this.findCur = -1;
+      this.findEls = hits.map((hit) => {
+        const g = this.geo.rects(hit.p, hit.s, hit.e);
+        const ps = g && this.byNo.get(g.page);
+        return g && ps ? g.rects.map((r) => this.box(ps, pad(r, 1), 'pv-find')) : [];
+      });
+    }
+    if (current !== this.findCur) {
+      for (const e of this.findEls[this.findCur] ?? []) e.classList.remove('cur');
+      for (const e of this.findEls[current] ?? []) e.classList.add('cur');
+      this.findCur = current;
+    }
+  }
+
+  sentenceAtY(y: number): number | null {
+    const a = this.anchorAt(y);
+    if (!a) return this.model.sentences.length ? this.model.sentences.length - 1 : null;
+    const yPage = a.frac * a.ps.h;
+    // The first piece of text (in reading order) that reaches below that height.
+    for (const r of this.geo.runs(a.ps.no)) {
+      if (r.top + r.h <= yPage) continue;
+      const s = sentenceAt(this.model, r.p, r.s);
+      if (s >= 0) return s;
+    }
+    return this.model.sentences.length ? firstSentenceOfPage(this.model, a.ps.no + 1) : null;
+  }
+
+  /** The page at a height on screen. */
+  pageAtY(y: number): number | null {
+    return this.anchorAt(y)?.ps.no ?? null;
+  }
+
+  setBookmarks(pages: number[]) {
+    const on = new Set(pages);
+    for (const [no, el] of this.ribbons) {
+      if (on.has(no)) continue;
+      el.remove();
+      this.ribbons.delete(no);
+    }
+    for (const no of on) {
+      const ps = this.byNo.get(no);
+      if (!ps || this.ribbons.has(no)) continue;
+      const el = h('div', { class: 'pv-bookmark', title: 'Bookmarked page' }, icon('bookmark'));
+      ps.el.append(el);
+      this.ribbons.set(no, el);
+    }
   }
 
   // ---------- points on screen ----------

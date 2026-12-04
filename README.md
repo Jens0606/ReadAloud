@@ -49,6 +49,9 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 | **Marking tools** | A floating panel you can drag anywhere: highlighter, underline, strike-through, a pen for drawing, sticky notes, an eraser, undo and redo. Twelve colours for each, plus colours you mix yourself; each tool keeps its colour. |
 | **S Pen** | Drag the pen across words to mark exactly those words; anywhere that is not text, the pen scrolls. Fingers always scroll (or can be allowed to mark too). Reading aloud never stops while you mark. |
 | **Notes** | Add a note to any mark, see everything in the notes panel, jump to it with a tap. |
+| **Go to** | A chapter list (from the PDF, or found from its headings), a page-number box, and a "Go back" button after every jump. Listening moves to where you go. |
+| **Bookmarks** | Tap the ribbon to mark the page you are on; name your bookmarks and return to them from the Go to panel. |
+| **Search** | Find a word or a name: every place is marked on the page and listed with its page number. Capitals and accents do not matter. |
 | **Export** | Save a copy of the PDF **with your highlights, drawings and notes in it**, or your notes as a text file. |
 | **Scanned PDFs** | Text is recognised on the device (OCR). |
 | **Private and offline** | Documents, audio, highlights and settings stay on the device. |
@@ -78,6 +81,6 @@ Built with Vite + TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) (pages
 * `prep/KokoroEngine` – the natural voice model on ONNX Runtime; `prep/ClipStore` – crash-safe audio files; `OpusEncoder` – compression.
 * `PrepService` – the foreground service; `PrepPlugin` / `FilesPlugin` – bridges to the web layer.
 
-Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, and real stylus input for the marking tools).
+Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, real stylus input for the marking tools, and chapters, bookmarks and search).
 
 Pushing to `main` deploys the website (`deploy.yml`) and builds the app (`android.yml`).

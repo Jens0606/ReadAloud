@@ -15,6 +15,20 @@ export interface DocMeta {
   charCount: number;
   /** Small picture of the first page, shown in the library. */
   cover?: Blob;
+  /** Pages the reader has marked to come back to. */
+  bookmarks?: Bookmark[];
+}
+
+export interface Bookmark {
+  id: string;
+  page: number;
+  /** the first sentence on screen when the bookmark was made */
+  sentence: number;
+  /** the reader's own name for it (empty: the words at that spot are shown) */
+  name: string;
+  /** the words at that spot */
+  quote: string;
+  createdAt: number;
 }
 
 export interface PageText {

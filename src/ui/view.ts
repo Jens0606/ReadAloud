@@ -54,6 +54,14 @@ export interface DocView {
   setInkPreview?(p: InkPreview | null): void;
   /** Scrolls to a page (and a height on it, in page units). */
   scrollToPage(page: number, y: number | null, behavior: ScrollBehavior): void;
+  /** Shows the places a search found; `current` is the one being looked at (-1: none). */
+  setSearch(hits: TextRange[], current: number): void;
+  /** The first sentence at or below a height on screen. */
+  sentenceAtY(y: number): number | null;
+  /** The page at a height on screen. */
+  pageAtY(y: number): number | null;
+  /** Shows a ribbon on the pages that have a bookmark. */
+  setBookmarks(pages: number[]): void;
   /** Called once the view's element has been added to the page. */
   mounted?(): void;
   destroy(): void;
