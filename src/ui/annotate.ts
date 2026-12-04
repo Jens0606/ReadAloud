@@ -22,6 +22,8 @@ interface Options {
   model: TextModel;
   host: HTMLElement;
   onReadFrom(sentence: number): void;
+  /** The reader wants to change how a word is said (`sentence`: where it was tapped, or -1). */
+  onPronounce(word: string, sentence: number): void;
   onChange(list: Annotation[]): void;
   /** Whether there is something to undo / redo. */
   onHistory(canUndo: boolean, canRedo: boolean): void;
@@ -30,8 +32,8 @@ interface Options {
 }
 
 type Target =
-  | { kind: 'sentence'; sentence: number; ranges: TextRange[] }
-  | { kind: 'selection'; ranges: TextRange[] }
+  | { kind: 'sentence'; sentence: number; ranges: TextRange[]; word?: string }
+  | { kind: 'selection'; ranges: TextRange[]; word?: string }
   | { kind: 'edit'; ann: Annotation };
 
 /** One mark before and after a change (null = it did not / does not exist). */
@@ -57,6 +59,20 @@ type Gesture = GestureBase & (
 
 const TEXT_KIND: Partial<Record<Tool, MarkKind>> = { highlight: 'highlight', underline: 'underline', strike: 'strike' };
 const KIND_WORD: Record<MarkKind, string> = { highlight: 'highlight', underline: 'underline', strike: 'strike-through', ink: 'pen', note: 'note' };
+
+/** The word at (or just before) a place in a paragraph; '' if there is none. */
+export function wordAt(text: string, offset: number): string {
+  const isWord = (c: string | undefined) => !!c && /[\p{L}\p{N}'’\-]/u.test(c);
+  let at = Math.max(0, Math.min(text.length - 1, offset));
+  if (!isWord(text[at]) && isWord(text[at - 1])) at--;
+  if (!isWord(text[at])) return '';
+  let a = at;
+  let b = at + 1;
+  while (a > 0 && isWord(text[a - 1])) a--;
+  while (b < text.length && isWord(text[b])) b++;
+  const word = text.slice(a, b).replace(/^['’\-]+|['’\-]+$/g, '').replace(/['’]s$/i, '');
+  return /\p{L}/u.test(word) ? word : '';
+}
 
 function clone(a: Annotation): Annotation {
   return {
@@ -504,7 +520,8 @@ export class Annotator {
     const si = sentenceAt(this.o.model, pos.para, pos.offset);
     if (si < 0) return this.hide();
     const s = this.o.model.sentences[si];
-    this.show({ kind: 'sentence', sentence: si, ranges: [{ p: s.para, s: s.start, e: s.end }] }, x, y);
+    const word = wordAt(this.o.model.paras[pos.para]?.text ?? '', pos.offset);
+    this.show({ kind: 'sentence', sentence: si, ranges: [{ p: s.para, s: s.start, e: s.end }], word }, x, y);
   }
 
   private onSelectionChange() {
@@ -519,8 +536,13 @@ export class Annotator {
       if (this.pointerDown) return; // wait until the finger lifts
       const ranges = trimRanges(this.o.model, sel.ranges);
       if (ranges.length === 0) return;
+      // A selected word or name can be given another pronunciation.
+      const one = ranges.length === 1 && ranges[0].e - ranges[0].s <= 60
+        ? (this.o.model.paras[ranges[0].p]?.text ?? '').slice(ranges[0].s, ranges[0].e).replace(/\s+/g, ' ').trim()
+        : '';
+      const word = /[\p{L}\p{N}]/u.test(one) ? one.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') : undefined;
       // Below the selection (Android shows its own Copy bar above it).
-      this.show({ kind: 'selection', ranges }, sel.rect.left + sel.rect.width / 2, sel.rect.bottom, true);
+      this.show({ kind: 'selection', ranges, word }, sel.rect.left + sel.rect.width / 2, sel.rect.bottom, true);
     }, 250);
   }
 
@@ -572,6 +594,18 @@ export class Annotator {
         h('span', {}, has ? 'Edit note' : 'Note'));
       comment.onclick = () => this.editComment();
       parts.push(comment);
+    }
+    const word = target.kind === 'edit' ? undefined : target.word;
+    if (word) {
+      const first = target.kind === 'edit' ? undefined : target.ranges[0];
+      const say = h('button', { class: 'ann-btn say', type: 'button', 'aria-label': `Change how “${word}” is said aloud`, title: `Change how “${word}” is said aloud` }, icon('voice'), h('span', {}, 'Pronounce'));
+      say.onclick = () => {
+        const at = sentence >= 0 ? sentence : first ? sentenceAt(this.o.model, first.p, first.s) : -1;
+        window.getSelection()?.removeAllRanges();
+        this.hide();
+        this.o.onPronounce(word, at);
+      };
+      parts.push(say);
     }
     if (target.kind === 'edit') {
       const del = h('button', { class: 'ann-btn danger', type: 'button', 'aria-label': 'Remove this mark' }, icon('trash'), h('span', {}, 'Remove'));

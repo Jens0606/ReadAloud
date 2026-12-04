@@ -18,6 +18,8 @@ export interface NativeStatus {
 
 export interface NativeClip {
   state: 'ready' | 'missing' | 'skip';
+  /** fingerprint of the wording the audio was made for ('' = the sentence as written) */
+  key?: string;
   path?: string;
   samples?: number;
   sampleRate?: number;
@@ -31,8 +33,9 @@ export interface PrepPlugin {
   downloadVoice(o: { modelUrl: string; voiceUrl: string; voice: string }): Promise<void>;
   deleteVoiceFiles(o: { voice?: string; model?: boolean }): Promise<void>;
   requestNotifications(): Promise<void>;
-  startJob(o: { doc: string; voice: string; title: string; total: number; fingerprint: string; skip?: number[]; paused: boolean; focus: number }): Promise<NativeStatus>;
-  addTokens(o: { doc: string; voice: string; items: { i: number; ids: number[]; ph: string }[] }): Promise<void>;
+  /** `keys`: the sentences that are not spoken as written; audio made for other wording is made again. */
+  startJob(o: { doc: string; voice: string; title: string; total: number; fingerprint: string; skip?: number[]; keys?: { i: number; k: string }[]; paused: boolean; focus: number }): Promise<NativeStatus>;
+  addTokens(o: { doc: string; voice: string; items: { i: number; ids: number[]; ph: string; k?: string }[] }): Promise<void>;
   tokensNeeded(o: { doc: string; voice: string; from: number; max: number }): Promise<{ indices: number[] }>;
   pauseJob(o: { doc: string }): Promise<void>;
   resumeJob(o: { doc: string }): Promise<void>;

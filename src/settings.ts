@@ -2,6 +2,7 @@ import { HIGHLIGHT_COLORS, hexOf, INK_COLORS } from './colors';
 import { getSetting, setSetting } from './db';
 import { isApp } from './platform';
 import type { FontId, TextWidth } from './look';
+import type { Fix, SpeechRules } from './spoken';
 
 /** builtin = ReadAloud's own voices; device = browser speech (website);
  *  native = the tablet's speech engine (Android app). */
@@ -56,6 +57,15 @@ export interface Settings {
   bionicDefault: boolean;
   /** How often the note about new documents opening as text has been shown. */
   lookHints: number;
+  /** Left out when reading aloud (they stay visible on the page). */
+  skipFootnotes: boolean;
+  skipTables: boolean;
+  skipCitations: boolean;
+  skipContents: boolean;
+  /** Words and names the voice gets wrong, and how they should sound. */
+  fixes: Fix[];
+  /** How often the note about something being left out has been shown. */
+  skipHints: number;
   /** How hard the tablet works when preparing audio in the background. */
   effort: Effort;
   /** Only prepare audio while the tablet is charging. */
@@ -106,6 +116,12 @@ const DEFAULTS: Settings = {
   textWidth: 'medium',
   bionicDefault: true,
   lookHints: 0,
+  skipFootnotes: true,
+  skipTables: true,
+  skipCitations: true,
+  skipContents: true,
+  fixes: [],
+  skipHints: 0,
   effort: 'balanced',
   prepOnlyCharging: false,
 };
@@ -131,6 +147,11 @@ export async function loadSettings(): Promise<Settings> {
 
 export function settings(): Settings {
   return current;
+}
+
+/** What is left out when reading aloud, and the pronunciation fixes. */
+export function speechRules(s: Settings = current): SpeechRules {
+  return { footnotes: s.skipFootnotes, tables: s.skipTables, citations: s.skipCitations, contents: s.skipContents, fixes: s.fixes ?? [] };
 }
 
 export function updateSettings(patch: Partial<Settings>) {

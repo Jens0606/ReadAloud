@@ -20,6 +20,8 @@ export interface StoredClip {
   wordTimes?: [number, number][];
   /** length of the sentence text it was made from (detects changed text) */
   textLength: number;
+  /** fingerprint of what was spoken, when that is not the sentence as written (see Spoken.key) */
+  sp?: string;
 }
 
 let dbp: Promise<IDBPDatabase<ReadAloudDB>> | null = null;

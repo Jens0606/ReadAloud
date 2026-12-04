@@ -219,6 +219,18 @@ export function detectChapters(doc: DocText, model: TextModel): Chapter[] {
   return out.slice(0, MAX_CHAPTERS);
 }
 
+/**
+ * The chapters to step through with "next chapter": the top level, or one
+ * level further down when the top level is a single title for the whole document.
+ */
+export function mainChapters(chapters: Chapter[]): Chapter[] {
+  for (let level = 0; level <= 2; level++) {
+    const list = chapters.filter((c) => c.level <= level);
+    if (list.length >= 2) return list;
+  }
+  return chapters;
+}
+
 /** The chapter a sentence belongs to (index into `chapters`, -1 before the first). */
 export function chapterAt(chapters: Chapter[], sentence: number): number {
   let best = -1;

@@ -1,6 +1,6 @@
 import { getDoc, getFile, getText, updateDoc } from '../db';
 import { newId, notesMarkdown } from '../annotations';
-import { chapterAt, detectChapters, firstSentenceOfPage, outlineChapters, type Chapter } from '../chapters';
+import { chapterAt, detectChapters, firstSentenceOfPage, mainChapters, outlineChapters, type Chapter } from '../chapters';
 import { Finder } from '../search';
 import { exportHighlightedPdf, ProtectedPdfError } from '../export-pdf';
 import { openPdf } from '../extract';
@@ -20,7 +20,11 @@ import { ToolPanel } from './toolpanel';
 import { PageView } from './pageview';
 import { TextView } from './textview';
 import type { DocView } from './view';
-import { settings, updateSettings, type Settings, type Tool } from '../settings';
+import { onSettings, settings, speechRules, updateSettings, type Settings, type Tool } from '../settings';
+import { classify, Spoken } from '../spoken';
+import { MediaControls, type MediaAction } from '../media';
+import { pronounceDialog } from './pronounce';
+import { openPopover } from './sheet';
 import { Narrator, type NarratorEvents, type NarratorLike } from '../speech';
 import { isInstalled } from '../tts/builtin';
 import { PiperNarrator } from '../tts/piper-narrator';
@@ -129,10 +133,22 @@ class ReaderView implements ReaderControls {
   private wakeLock: WakeLockSentinel | null = null;
   private cleanups: (() => void)[] = [];
   private disposed = false;
+  /** What the voice says: the text without the parts that are left out, with pronunciation fixes. */
+  private spoken: Spoken;
+  private rulesKey: string;
+  private media: MediaControls;
+  /** Sleep timer: when reading stops (a time, or the sentence the next chapter starts with). */
+  private sleep: { until: number | null; chapterEnd: number | null } | null = null;
+  private sleepDue = 0;
+  private sleepTick: ReturnType<typeof setInterval> | null = null;
+  private sleepBtn!: HTMLButtonElement;
 
   constructor(private root: HTMLElement, private meta: DocMeta, private text: DocText, private model: TextModel) {
     this.geo = new Geometry(text, model);
     this.bionic = meta.bionic ?? true;
+    this.rulesKey = JSON.stringify(speechRules());
+    this.spoken = new Spoken(model, classify(text, model), speechRules());
+    this.media = new MediaControls((a) => this.onMedia(a));
     const ev: NarratorEvents = {
       onSentence: (i) => this.showSentence(i),
       onWord: (i, a, b) => this.showWord(i, a, b),
@@ -148,11 +164,11 @@ class ReaderView implements ReaderControls {
         ? 'Your tablet is preparing speech slower than this reading speed. Try a lower speed, or a Light voice in ⚙ Settings.'
         : 'Your tablet is preparing speech slower than it is read, so there are pauses. A Light voice (⚙ Settings) will be smoother.', 9000),
     };
-    this.device = new Narrator(model, ev);
-    this.builtin = new PiperNarrator(model, ev, meta.id);
+    this.device = new Narrator(this.spoken, ev);
+    this.builtin = new PiperNarrator(this.spoken, ev, meta.id);
     this.builtin.voiceId = settings().builtinVoice;
     if (isApp) {
-      this.native = new NativeNarrator(model, ev);
+      this.native = new NativeNarrator(this.spoken, ev);
       this.native.voiceName = settings().nativeVoice;
     }
     const start = Math.min(meta.position, Math.max(0, model.sentences.length - 1));
@@ -168,10 +184,8 @@ class ReaderView implements ReaderControls {
       docId: meta.id,
       model,
       host: root,
-      onReadFrom: (i) => {
-        this.narrator.seek(i);
-        if (!this.narrator.playing) this.togglePlay();
-      },
+      onReadFrom: (i) => this.readFrom(i),
+      onPronounce: (word, i) => this.pronounce(word, i),
       onChange: (list) => this.onAnnotations(list),
       onHistory: (u, r) => this.tools.setHistory(u, r),
       onTool: (t) => this.chooseTool(t, true),
@@ -223,6 +237,14 @@ class ReaderView implements ReaderControls {
       onClose: () => this.toggleLook(false),
     });
     this.nav.setBookmarks(this.bookmarks());
+    // A change to what is left out, or a pronunciation fix, takes effect at once.
+    this.cleanups.push(onSettings(() => {
+      const now = JSON.stringify(speechRules());
+      if (now === this.rulesKey) return;
+      this.rulesKey = now;
+      this.spoken.setRules(speechRules());
+      this.speechChanged();
+    }));
     root.append(this.notes.el, this.nav.el, this.look.el, this.find.el);
     this.toggleNotes(settings().notesOpen && window.innerWidth >= 1100, false);
     this.bindEvents();
@@ -251,13 +273,15 @@ class ReaderView implements ReaderControls {
     this.device.destroy();
     this.builtin.destroy();
     this.native?.destroy();
-    this.clearMediaSession();
+    this.media.stop();
+    if (this.sleepTick) clearInterval(this.sleepTick);
     this.releaseWakeLock();
     this.annotator.destroy();
     this.tools.destroy();
     this.view?.destroy();
     this.view = null;
     this.playerRO?.disconnect();
+    document.body.style.removeProperty('--toast-bottom');
     this.cleanups.forEach((c) => c());
     if (this.whereTimer) clearTimeout(this.whereTimer);
     if (this.root.classList.contains('immersive')) leaveFullScreen();
@@ -349,6 +373,7 @@ class ReaderView implements ReaderControls {
     next.setAnnotations(this.annotator.list);
     next.setBookmarks(this.bookmarks().map((b) => b.page));
     next.setSearch(this.hits, this.hitIndex);
+    next.setQuiet?.(this.spoken.quietParas());
     next.setActiveSentence(this.narrator.index);
     // Wait a frame so sizes are known, then go to the reading position
     // (a document that has not been started opens at the very top: the cover).
@@ -720,6 +745,168 @@ class ReaderView implements ReaderControls {
     this.updateWhere();
   }
 
+  // ---------- listening: what is read, skipping, chapters, sleep timer ----------
+
+  /** What is spoken changed (a rule, a pronunciation fix, or a part read after all). */
+  private speechChanged() {
+    for (const n of [this.device, this.builtin, this.native]) n?.refresh();
+    this.view?.setQuiet?.(this.spoken.quietParas());
+    this.updateStatus();
+  }
+
+  /** "Read from here" on a sentence. A part that is normally left out is read when asked for like this. */
+  private readFrom(i: number) {
+    const why = this.spoken.reason(i);
+    if (why) {
+      this.spoken.force(i);
+      this.speechChanged();
+      toast(`This is ${why}, which is normally left out when reading aloud. It is read this time.`, 6000, 'skip');
+    }
+    this.narrator.seek(i);
+    if (!this.narrator.playing) this.togglePlay();
+  }
+
+  /** Asks how a word should sound, then reads its sentence again so the change can be heard. */
+  private async pronounce(word: string, sentence: number) {
+    const did = await pronounceDialog(word);
+    if (!did || this.disposed) return;
+    toast(did === 'saved' ? 'Saved. Listen: this is how it sounds now.' : 'Removed. It is read as written again.', 4000, 'say');
+    if (sentence >= 0) {
+      this.narrator.seek(sentence);
+      if (!this.narrator.playing) this.togglePlay();
+    }
+  }
+
+  /** Jumps about this many seconds of listening forward (or back). */
+  private skipTime(seconds: number) {
+    const n = this.narrator;
+    const sp = this.spoken;
+    if (this.model.sentences.length === 0) return;
+    // About 14 letters are spoken per second at normal speed.
+    let to = sp.ahead(n.index, seconds * 14 * n.rate);
+    if (seconds > 0) {
+      if (to <= n.index) to = sp.next(n.index);
+      else if (sp.silent(to)) to = sp.from(to);
+      if (to < 0) return toast('This is the end of the document.', 2500, 'skip');
+    } else {
+      if (to >= n.index) to = sp.prev(n.index);
+      else if (sp.silent(to)) to = sp.prev(to);
+      if (to < 0) to = Math.max(0, sp.from(0));
+    }
+    n.seek(to);
+    if (!n.playing || !settings().autoScroll) this.scrollToSentence(n.index, 'smooth');
+  }
+
+  /** Goes to the next or previous chapter (a document without chapters: the next or previous page). */
+  private async stepChapter(dir: 1 | -1) {
+    const list = mainChapters(await this.loadChapters());
+    if (this.disposed) return;
+    const i = this.narrator.index;
+    if (list.length >= 2) {
+      let target: Chapter | undefined;
+      if (dir > 0) target = list.find((c) => c.sentence > i);
+      else {
+        const cur = chapterAt(list, i);
+        // Well into a chapter, "previous" first goes back to its beginning.
+        const into = cur >= 0 ? this.spoken.before(i) - this.spoken.before(list[cur].sentence) : 0;
+        target = cur >= 0 && into > 14 * 4 * this.narrator.rate ? list[cur] : list[cur - 1];
+      }
+      if (!target) return toast(dir > 0 ? 'This is the last chapter.' : 'This is the first chapter.', 2500, 'jump');
+      return this.jump(target.sentence, target.title, target.page);
+    }
+    const page = this.pageOf(i);
+    const to = dir > 0 ? page + 1 : i > firstSentenceOfPage(this.model, page) ? page : page - 1;
+    if (to < 1 || to > this.meta.pageCount) return toast(dir > 0 ? 'This is the last page.' : 'This is the first page.', 2500, 'jump');
+    this.jump(firstSentenceOfPage(this.model, to), `Page ${to}`, to);
+  }
+
+  /** Buttons outside the app: lock screen, notification, headphones. */
+  private onMedia(action: MediaAction) {
+    if (this.disposed) return;
+    if (action === 'play') { if (!this.narrator.playing) this.togglePlay(); }
+    else if (action === 'pause') this.narrator.pause();
+    else if (action === 'forward') this.skipTime(30);
+    else if (action === 'back') this.skipTime(-30);
+    else this.stepChapter(action === 'next' ? 1 : -1);
+  }
+
+  private openSleep() {
+    const state = h('p', { class: 'sleep-state' });
+    const chips = h('div', { class: 'chips' });
+    const describe = () => {
+      const s = this.sleep;
+      state.textContent = !s ? 'Off. Reading goes on until you pause it.'
+        : s.until !== null ? `Reading stops in ${Math.max(1, Math.ceil((s.until - Date.now()) / 60000))} min.`
+          : 'Reading stops at the end of this chapter.';
+      chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.sleep === this.sleepChoice));
+    };
+    const pick = async (value: string) => {
+      if (value === 'chapter') {
+        const list = mainChapters(await this.loadChapters());
+        const next = list.find((c) => c.sentence > this.narrator.index);
+        if (list.length < 2) return toast('No chapters were found in this document. Choose a time instead.', 4500, 'sleep');
+        if (!next) return toast('This is the last chapter: reading stops at the end of the document anyway.', 4500, 'sleep');
+        this.setSleep({ until: null, chapterEnd: next.sentence }, value);
+      } else if (value === 'off') this.setSleep(null, value);
+      else this.setSleep({ until: Date.now() + Number(value) * 60000, chapterEnd: null }, value);
+      describe();
+      setTimeout(() => pop.close(), 350);
+    };
+    for (const [value, label] of [['off', 'Off'], ['15', '15 min'], ['30', '30 min'], ['60', '60 min'], ['chapter', 'End of chapter']]) {
+      chips.append(h('button', { type: 'button', class: 'chip', 'data-sleep': value, onclick: () => pick(value) }, label));
+    }
+    describe();
+    const pop = openPopover(this.sleepBtn, h('div', { class: 'sleep-pop' }, h('div', { class: 'speed-title' }, 'Sleep timer'), state, chips));
+  }
+
+  private sleepChoice = 'off';
+
+  private setSleep(s: { until: number | null; chapterEnd: number | null } | null, choice = 'off') {
+    this.sleep = s;
+    this.sleepChoice = s ? choice : 'off';
+    this.sleepDue = 0;
+    if (this.sleepTick) clearInterval(this.sleepTick);
+    this.sleepTick = s ? setInterval(() => this.checkSleep(false), 1000) : null;
+    this.showSleep();
+    if (s) {
+      toast(s.until !== null
+        ? `Sleep timer: reading stops in ${Math.round((s.until - Date.now()) / 60000)} minutes.`
+        : 'Sleep timer: reading stops at the end of this chapter.', 3500, 'sleep');
+    }
+  }
+
+  private showSleep() {
+    const s = this.sleep;
+    const left = this.sleepBtn.querySelector('.sleep-left')!;
+    this.sleepBtn.setAttribute('aria-pressed', String(!!s));
+    left.textContent = !s ? '' : s.until !== null ? `${Math.max(1, Math.ceil((s.until - Date.now()) / 60000))}m` : 'ch.';
+    this.sleepBtn.setAttribute('aria-label', !s ? 'Sleep timer' : s.until !== null ? `Sleep timer: ${left.textContent!.replace('m', ' minutes')} left` : 'Sleep timer: until the end of the chapter');
+  }
+
+  /**
+   * Stops the reading when the sleep timer says so. A time that has run out
+   * waits for the sentence to finish (`atSentence`), but not for long.
+   */
+  private checkSleep(atSentence: boolean) {
+    const s = this.sleep;
+    if (!s) return;
+    const now = Date.now();
+    let stop = false;
+    if (s.until !== null) {
+      if (now >= s.until) {
+        if (!this.sleepDue) this.sleepDue = now;
+        stop = atSentence || !this.narrator.playing || now - this.sleepDue > 25_000;
+      } else if (!atSentence) this.showSleep();
+    } else if (s.chapterEnd !== null && atSentence && this.narrator.index >= s.chapterEnd) stop = true;
+    if (!stop) return;
+    const was = this.narrator.playing;
+    this.setSleep(null);
+    if (was) {
+      this.narrator.pause();
+      toast('Sleep timer: reading has stopped. Your place is saved.', 8000, 'sleep');
+    }
+  }
+
   private async exportPdf(mode: 'save' | 'share') {
     const list = this.annotator.list;
     if (list.length === 0) return toast('There are no marks to export yet.');
@@ -791,8 +978,18 @@ class ReaderView implements ReaderControls {
     this.status = h('div', { class: 'player-status', role: 'button', tabindex: 0, title: 'Go to a page or chapter' });
     this.status.onclick = () => this.toggleNav(true);
 
-    const prev = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Previous sentence' }, icon('prev'));
-    const next = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Next sentence' }, icon('next'));
+    const prev = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Previous sentence', title: 'Previous sentence' }, icon('prev'));
+    const next = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Next sentence', title: 'Next sentence' }, icon('next'));
+    const back30 = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Back 30 seconds', title: 'Back 30 seconds' }, icon('back30'));
+    const fwd30 = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Forward 30 seconds', title: 'Forward 30 seconds' }, icon('fwd30'));
+    const chapPrev = h('button', { class: 'icon-btn chap', type: 'button', 'aria-label': 'Previous chapter', title: 'Previous chapter' }, icon('chapPrev'));
+    const chapNext = h('button', { class: 'icon-btn chap', type: 'button', 'aria-label': 'Next chapter', title: 'Next chapter' }, icon('chapNext'));
+    this.sleepBtn = h('button', { class: 'icon-btn sleep', type: 'button', 'aria-label': 'Sleep timer', title: 'Sleep timer', 'aria-pressed': 'false' }, icon('moon'), h('span', { class: 'sleep-left' }));
+    back30.onclick = () => this.skipTime(-30);
+    fwd30.onclick = () => this.skipTime(30);
+    chapPrev.onclick = () => this.stepChapter(-1);
+    chapNext.onclick = () => this.stepChapter(1);
+    this.sleepBtn.onclick = () => this.openSleep();
     this.playBtn = h('button', { class: 'play-btn', type: 'button', 'aria-label': 'Play' }, icon('play'));
     this.speedBtn = h('button', { class: 'pill-btn', type: 'button', 'aria-label': 'Reading speed' }, formatRate(this.narrator.rate));
     this.followBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Follow along (auto-scroll)', 'aria-pressed': String(settings().autoScroll) }, icon('follow'));
@@ -826,8 +1023,8 @@ class ReaderView implements ReaderControls {
       this.slider,
       h('div', { class: 'player-row' },
         h('div', { class: 'player-side' }, this.status),
-        h('div', { class: 'player-main' }, prev, this.playBtn, next),
-        h('div', { class: 'player-side end' }, this.speedBtn, this.followBtn, voiceBtn),
+        h('div', { class: 'player-main' }, chapPrev, back30, prev, this.playBtn, next, fwd30, chapNext),
+        h('div', { class: 'player-side end' }, this.sleepBtn, this.speedBtn, this.followBtn, voiceBtn),
       ),
     );
 
@@ -863,6 +1060,8 @@ class ReaderView implements ReaderControls {
     this.playerRO = new ResizeObserver(() => {
       this.root.style.setProperty('--player-h', `${player.offsetHeight}px`);
       this.root.style.setProperty('--top-h', `${this.topbar.offsetHeight}px`);
+      // Messages appear just above the audio bar, however tall it is.
+      document.body.style.setProperty('--toast-bottom', `${player.offsetHeight + 26}px`);
     });
     this.playerRO.observe(player);
     this.playerRO.observe(this.topbar);
@@ -911,8 +1110,8 @@ class ReaderView implements ReaderControls {
         e.preventDefault();
         this.annotator.redo();
       } else if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
-      else if (e.key === 'ArrowRight') this.narrator.next();
-      else if (e.key === 'ArrowLeft') this.narrator.prev();
+      else if (e.key === 'ArrowRight') { if (e.shiftKey) this.skipTime(30); else this.narrator.next(); }
+      else if (e.key === 'ArrowLeft') { if (e.shiftKey) this.skipTime(-30); else this.narrator.prev(); }
     });
 
     // Leaving the browser's full screen (Esc, or a swipe) brings the bars back too.
@@ -939,13 +1138,28 @@ class ReaderView implements ReaderControls {
 
   private showSentence(i: number) {
     if (this.shown !== i) {
+      const before = this.shown;
       this.shown = i;
       this.view?.setActiveSentence(i);
-      if (settings().autoScroll && this.narrator.playing) this.followSentence(i);
+      if (this.narrator.playing) {
+        if (settings().autoScroll) this.followSentence(i);
+        this.noteLeftOut(before, i);
+        this.checkSleep(true);
+      }
     }
     this.slider.value = String(i);
     this.updateStatus();
     this.savePosition(false);
+  }
+
+  /** The first few times the voice steps over something, say what it was and where to change that. */
+  private noteLeftOut(from: number, to: number) {
+    if (from < 0 || to <= from + 1 || to - from > 400 || settings().skipHints >= 3) return;
+    let why: string | null = null;
+    for (let k = from + 1; k < to && !why; k++) why = this.spoken.reason(k);
+    if (!why) return;
+    updateSettings({ skipHints: settings().skipHints + 1 });
+    toast(`Left out: ${why}. You can change what is left out in ⚙ Settings.`, 6000, 'skip');
   }
 
   private showWord(i: number, start: number, end: number) {
@@ -972,7 +1186,7 @@ class ReaderView implements ReaderControls {
     this.fullPlay.replaceChildren(icon(playing ? 'pause' : 'play'));
     this.fullPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     this.root.classList.toggle('is-playing', playing);
-    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+    this.showMedia();
     if (!playing) this.showBuffering(false);
     if (playing) {
       this.requestWakeLock();
@@ -998,7 +1212,6 @@ class ReaderView implements ReaderControls {
     } else if (this.narrator === this.device && !speechSupported()) {
       return this.showProblem('This browser cannot use the tablet voices. Switch to the built-in voices in ⚙ Settings.');
     }
-    this.setupMediaSession();
     this.narrator.play();
   }
 
@@ -1038,25 +1251,13 @@ class ReaderView implements ReaderControls {
     } else this.updateStatus();
   }
 
-  private setupMediaSession() {
-    if (!('mediaSession' in navigator)) return;
-    const ms = navigator.mediaSession;
-    ms.metadata = new MediaMetadata({ title: this.meta.title, artist: 'ReadAloud', album: `${this.meta.pageCount} pages` });
-    const set = (a: MediaSessionAction, fn: (() => void) | null) => { try { ms.setActionHandler(a, fn); } catch { /* unsupported */ } };
-    set('play', () => { if (!this.narrator.playing) this.togglePlay(); });
-    set('pause', () => this.narrator.pause());
-    set('previoustrack', () => this.narrator.prev());
-    set('nexttrack', () => this.narrator.next());
-    set('seekbackward', () => this.narrator.seek(this.narrator.index - 3));
-    set('seekforward', () => this.narrator.seek(this.narrator.index + 3));
-  }
-
-  private clearMediaSession() {
-    if (!('mediaSession' in navigator)) return;
-    for (const a of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'] as MediaSessionAction[]) {
-      try { navigator.mediaSession.setActionHandler(a, null); } catch { /* ignore */ }
-    }
-    navigator.mediaSession.metadata = null;
+  /** Keeps the lock-screen and notification controls up to date. */
+  private showMedia() {
+    const i = this.narrator.index;
+    const list = this.chapters ? mainChapters(this.chapters) : [];
+    const chapter = list.length >= 2 ? list[chapterAt(list, i)]?.title : undefined;
+    const where = `Page ${this.pageOf(i)} of ${this.meta.pageCount}`;
+    this.media.update(this.meta.title, chapter ? `${where} · ${chapter.length > 60 ? chapter.slice(0, 58) + '…' : chapter}` : where, this.narrator.playing);
   }
 
   // ---------- helpers ----------
@@ -1071,8 +1272,8 @@ class ReaderView implements ReaderControls {
     const n = this.model.sentences.length;
     if (n === 0) { this.status.textContent = ''; return; }
     const pct = Math.round((this.model.charsBefore[i] / Math.max(1, this.model.totalChars)) * 100);
-    // ~14 characters per second at normal speed.
-    const secs = (this.model.totalChars - this.model.charsBefore[i]) / (14 * this.narrator.rate);
+    // ~14 letters per second at normal speed; parts that are left out take no time.
+    const secs = (this.spoken.total - this.spoken.before(i)) / (14 * this.narrator.rate);
     const hrs = Math.floor(secs / 3600);
     const mins = Math.round((secs % 3600) / 60);
     const left = hrs > 0 ? `${hrs} h ${mins} min left` : `${Math.max(1, mins)} min left`;
@@ -1080,6 +1281,7 @@ class ReaderView implements ReaderControls {
       h('strong', {}, `Page ${this.pageOf(i)} of ${this.meta.pageCount}`),
       h('span', {}, `${pct}% · ${left}`),
     );
+    this.showMedia();
   }
 
   private followSentence(i: number) {

@@ -19,13 +19,14 @@ vi.mock('@capacitor-community/text-to-speech', () => ({
 
 import { NativeNarrator } from '../src/tts/native-narrator';
 import { buildModel } from '../src/textmodel';
+import { Spoken } from '../src/spoken';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const model = buildModel({ id: 'x', pages: [{ page: 1, paragraphs: ['One two. Three four.', '* * *', 'Five six. Seven.'] }] });
 
 function setup() {
   const events = { sentences: [] as number[], words: [] as [number, number, number][], states: [] as boolean[], finished: 0, errors: [] as string[] };
-  const n = new NativeNarrator(model, {
+  const n = new NativeNarrator(new Spoken(model), {
     onSentence: (i) => events.sentences.push(i),
     onWord: (i, a, b) => events.words.push([i, a, b]),
     onState: (p) => events.states.push(p),

@@ -343,4 +343,55 @@ public class PrepCoreTest {
         await(() -> "done".equals(state("d")), 8000);
         for (int k = 0; k < 3; k++) assertNotNull(core.getClip("d", "emma", k).clip.file);
     }
+
+    @Test
+    public void changedWordingRemakesOnlyThoseSentences() throws Exception {
+        core.startJob("d", "emma", "Doc", 6, "fp", null, new int[0], new String[0], false, 0);
+        tokens("d", 0, 6);
+        core.start();
+        await(() -> "done".equals(state("d")), 5000);
+        assertEquals("", core.getClip("d", "emma", 2).key);
+        synth.spoken.clear();
+
+        // A name in sentence 2 is to be pronounced differently and a citation leaves sentence 4.
+        PrepCore.Status st = core.startJob("d", "emma", "Doc", 6, "fp", null, new int[] {2, 4}, new String[] {"11112222", "33334444"}, false, 0);
+        assertEquals(4, st.done);
+        assertNull(core.getClip("d", "emma", 2));
+        assertArrayEquals(new int[] {2, 4}, core.tokensNeeded("d", "emma", 0, 10));
+        core.addTokens("d", "emma", new int[] {2, 4}, new long[][] {{0, 102, 0}, {0, 104, 0}}, new String[] {"two", "four"},
+            new String[] {"11112222", "33334444"});
+        await(() -> "done".equals(state("d")), 5000);
+        List<Integer> made = new ArrayList<>(synth.spoken);
+        Collections.sort(made);
+        assertEquals(List.of(102, 104), made);
+        PrepCore.ClipResult r = core.getClip("d", "emma", 2);
+        assertEquals("11112222", r.key);
+        assertEquals("two", r.phonemes);
+        assertNotNull(r.clip.file);
+        assertEquals("", core.getClip("d", "emma", 3).key);
+
+        // Opening the document again with the same wishes changes nothing.
+        synth.spoken.clear();
+        st = core.startJob("d", "emma", "Doc", 6, "fp", null, new int[] {2, 4}, new String[] {"11112222", "33334444"}, false, 0);
+        assertEquals(6, st.done);
+        Thread.sleep(100);
+        assertTrue(synth.spoken.isEmpty());
+    }
+
+    @Test
+    public void audioMadeFromOutdatedWordingIsNotStored() throws Exception {
+        synth.delayMs = 300;
+        core.startJob("d", "emma", "Doc", 1, "fp", null, new int[0], new String[0], false, 0);
+        tokens("d", 0, 1);
+        core.start();
+        // While sentence 0 is being made, its wording changes.
+        Thread.sleep(100);
+        core.startJob("d", "emma", "Doc", 1, "fp", null, new int[] {0}, new String[] {"aaaabbbb"}, false, 0);
+        core.addTokens("d", "emma", new int[] {0}, new long[][] {{0, 77, 0}}, new String[] {"new"}, new String[] {"aaaabbbb"});
+        await(() -> "done".equals(state("d")), 5000);
+        PrepCore.ClipResult r = core.getClip("d", "emma", 0);
+        assertEquals("aaaabbbb", r.key);
+        assertEquals("new", r.phonemes);
+        assertTrue(synth.spoken.contains(77));
+    }
 }

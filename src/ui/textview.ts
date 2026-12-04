@@ -123,6 +123,15 @@ export class TextView implements DocView {
     return this.bionic;
   }
 
+  private quiet = new Set<number>();
+
+  /** Shows the paragraphs that are left out when reading aloud in grey. */
+  setQuiet(paras: Set<number>) {
+    for (const p of this.quiet) if (!paras.has(p)) this.paraEls[p]?.classList.remove('quiet');
+    for (const p of paras) this.paraEls[p]?.classList.add('quiet');
+    this.quiet = new Set(paras);
+  }
+
   /** The first pages are ready before anything is shown, so the text does not change under the reader's eyes. */
   mounted() {
     if (!this.bionic) return;

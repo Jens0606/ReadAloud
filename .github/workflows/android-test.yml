@@ -63,7 +63,7 @@ jobs:
             adb logcat -c || true
             ./gradlew :app:connectedDebugAndroidTest --no-daemon && echo TESTS_PASSED > result.txt || echo TESTS_FAILED > result.txt
             echo "===== app log lines ====="
-            adb logcat -d -s System.out:I ReadAloud:V TestRunner:I | grep -E "READALOUD|ReadAloud|TestRunner" | tail -120 || true
+            adb logcat -d -s System.out:I ReadAloud:V TestRunner:I | grep -E "READALOUD|ReadAloud|TestRunner" | tail -220 || true
             if grep -q FAILED result.txt; then echo "===== recent errors ====="; adb logcat -d "*:E" | tail -150; fi
             grep -q PASSED result.txt
       - name: Show test results

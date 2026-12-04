@@ -1,7 +1,7 @@
 import { TextToSpeech, QueueStrategy } from '@capacitor-community/text-to-speech';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { NarratorEvents, NarratorLike } from '../speech';
-import { speakable, type TextModel } from '../textmodel';
+import type { Spoken } from '../spoken';
 
 export interface NativeVoice {
   name: string;
@@ -55,16 +55,19 @@ export class NativeNarrator implements NarratorLike {
   private listener: Promise<PluginListenerHandle> | null = null;
   private retried = false;
 
-  constructor(private model: TextModel, private ev: NarratorEvents) {
+  constructor(private sp: Spoken, private ev: NarratorEvents) {
     this.listener = TextToSpeech.addListener('onRangeStart', (info) => {
       if (!this.playing || this.queued.length === 0) return;
       const i = this.queued[0];
-      const s = this.model.sentences[i];
-      if (!s) return;
-      const text = speakable(s.text);
-      const lead = Math.max(0, s.text.indexOf(text.slice(0, Math.min(8, text.length))));
-      this.ev.onWord(i, info.start + lead, info.end + lead);
+      if (!this.model.sentences[i]) return;
+      // What is spoken can differ from what is written: find the word on the page.
+      const [a, b] = this.sp.range(i, info.start, info.end);
+      this.ev.onWord(i, a, b);
     });
+  }
+
+  private get model() {
+    return this.sp.model;
   }
 
   get count() {
@@ -101,15 +104,21 @@ export class NativeNarrator implements NarratorLike {
   }
 
   next() {
-    this.seek(this.index + 1);
+    const n = this.sp.next(this.index);
+    if (n >= 0) this.seek(n);
   }
 
   prev() {
-    this.seek(this.index - 1);
+    const p = this.sp.prev(this.index);
+    if (p >= 0) this.seek(p);
   }
 
   setRate(rate: number) {
     this.rate = rate;
+    if (this.playing) this.restart();
+  }
+
+  refresh() {
     if (this.playing) this.restart();
   }
 
@@ -129,6 +138,16 @@ export class NativeNarrator implements NarratorLike {
   private async restart() {
     const token = ++this.token;
     this.queued = [];
+    // Parts that are left out when reading aloud are stepped over.
+    const at = this.sp.from(this.index);
+    if (at < 0) {
+      TextToSpeech.stop().catch(() => {});
+      this.playing = false;
+      this.ev.onState(false);
+      this.ev.onFinished();
+      return;
+    }
+    this.index = at;
     this.ev.onSentence(this.index);
     this.fill(token, true);
   }
@@ -143,15 +162,14 @@ export class NativeNarrator implements NarratorLike {
   private async fill(token: number, flush = false) {
     const opts = await this.voiceOptions();
     while (token === this.token && this.playing && this.queued.length < 3) {
-      let next = this.queued.length ? this.queued[this.queued.length - 1] + 1 : this.index;
-      // Skip sentences with nothing to say (e.g. lone page numbers).
-      while (next < this.count && !/[\p{L}\p{N}]/u.test(speakable(this.model.sentences[next].text))) next++;
-      if (next >= this.count) break;
+      // Sentences with nothing to say (lone page numbers, parts that are left out) are stepped over.
+      const next = this.queued.length ? this.sp.next(this.queued[this.queued.length - 1]) : this.sp.from(this.index);
+      if (next < 0) break;
       this.queued.push(next);
       const first = flush;
       flush = false;
       TextToSpeech.speak({
-        text: speakable(this.model.sentences[next].text),
+        text: this.sp.text(next),
         lang: opts.lang,
         voice: opts.voice,
         rate: this.rate,
@@ -169,24 +187,20 @@ export class NativeNarrator implements NarratorLike {
     if (at >= 0) this.queued.splice(0, at + 1);
     this.retried = false;
     if (this.queued.length === 0) {
-      if (i >= this.count - 1 || this.nextSpeakable(i) < 0) {
+      const next = this.sp.next(i);
+      if (next < 0) {
         this.playing = false;
         this.ev.onState(false);
         this.ev.onFinished();
         return;
       }
-      this.index = i + 1;
+      this.index = next;
       this.restart();
       return;
     }
     this.index = this.queued[0];
     this.ev.onSentence(this.index);
     this.fill(token);
-  }
-
-  private nextSpeakable(i: number): number {
-    for (let k = i + 1; k < this.count; k++) if (/[\p{L}\p{N}]/u.test(speakable(this.model.sentences[k].text))) return k;
-    return -1;
   }
 
   private failed(token: number, e: unknown) {

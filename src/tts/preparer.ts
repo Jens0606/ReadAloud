@@ -5,8 +5,10 @@
 import { KeepAwake } from '@capacitor-community/keep-awake';
 import { getDoc, getSetting, getText, preparedSet, putClip, setSetting } from '../db';
 import { isApp } from '../platform';
-import { settings } from '../settings';
-import { buildModel, speakable } from '../textmodel';
+import { settings, speechRules } from '../settings';
+import { classify, Spoken } from '../spoken';
+import { buildModel } from '../textmodel';
+import type { DocText } from '../types';
 import { engine, findVoice, isInstalled, isNativeVoice } from './builtin';
 import { nativePrep } from './native-prep';
 import { Prep, type NativeStatus } from './native-plugin';
@@ -28,7 +30,11 @@ export interface PrepStatus {
 const QUEUE_KEY = 'prepQueue';
 const PAUSED_KEY = 'prepPaused';
 
-const hasSpeech = (t: string) => /[\p{L}\p{N}]/u.test(speakable(t));
+/** What is spoken of a document with the reader's current choices. */
+function spokenOf(text: DocText): Spoken {
+  const model = buildModel(text);
+  return new Spoken(model, classify(text, model), speechRules());
+}
 
 class WebPreparer extends EventTarget {
   private queue: string[] = [];
@@ -67,8 +73,8 @@ class WebPreparer extends EventTarget {
     const voiceId = settings().builtinVoice;
     const text = await getText(docId);
     if (!text) return { docId, voiceId, done: 0, total: 0, state: 'idle', eta: null };
-    const model = buildModel(text);
-    const speakIdx = model.sentences.filter((s) => hasSpeech(s.text)).map((s) => s.index);
+    const spoken = spokenOf(text);
+    const speakIdx = spoken.model.sentences.filter((s) => !spoken.silent(s.index)).map((s) => s.index);
     const done = voiceId ? countIn(await preparedSet(docId, voiceId), speakIdx) : 0;
     const state: PrepStatus['state'] = !voiceId || !(await isInstalled(voiceId))
       ? (done > 0 ? 'paused' : 'needs-voice')
@@ -147,11 +153,12 @@ class WebPreparer extends EventTarget {
       this.emit({ ...(await this.status(docId)), state: 'needs-voice' });
       return;
     }
-    const model = buildModel(text);
+    const spoken = spokenOf(text);
+    const model = spoken.model;
     const done = await preparedSet(docId, voiceId);
     // Start where the reader is, then wrap round to the beginning.
     const start = Math.min(meta.position, Math.max(0, model.sentences.length - 1));
-    const order = [...model.sentences.slice(start), ...model.sentences.slice(0, start)].filter((s) => hasSpeech(s.text));
+    const order = [...model.sentences.slice(start), ...model.sentences.slice(0, start)].filter((s) => !spoken.silent(s.index));
     const total = order.length;
     let count = order.filter((s) => done.has(s.index)).length;
     const remainingChars = () => order.reduce((n, s) => n + (done.has(s.index) ? 0 : s.text.length), 0);
@@ -169,7 +176,8 @@ class WebPreparer extends EventTarget {
         this.emit(status('paused'));
         return;
       }
-      const words = speakable(s.text);
+      const words = spoken.text(s.index);
+      const key = spoken.key(s.index);
       const t0 = performance.now();
       let r;
       try {
@@ -189,6 +197,7 @@ class WebPreparer extends EventTarget {
         words: r.words,
         wordTimes: r.wordTimes,
         textLength: s.text.length,
+        ...(key ? { sp: key } : {}),
       });
       done.add(s.index);
       count++;

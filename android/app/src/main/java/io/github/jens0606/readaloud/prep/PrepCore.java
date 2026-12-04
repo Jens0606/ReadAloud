@@ -396,6 +396,16 @@ public final class PrepCore {
      */
     public synchronized Status startJob(String doc, String voice, String title, int total, String fingerprint,
                                         int[] skip, boolean paused, int focus) throws IOException {
+        return startJob(doc, voice, title, total, fingerprint, skip, null, null, paused, focus);
+    }
+
+    /**
+     * As above. {@code keyIndex}/{@code keys} list the sentences that are not
+     * spoken as written, with a fingerprint of what is said instead; audio
+     * that was made for other wording is made again. Null: leave as it is.
+     */
+    public synchronized Status startJob(String doc, String voice, String title, int total, String fingerprint,
+                                        int[] skip, int[] keyIndex, String[] keys, boolean paused, int focus) throws IOException {
         Job j = jobs.get(doc);
         if (j == null || !j.voice.equals(voice) || j.total != total || !j.fingerprint.equals(clean(fingerprint))) {
             Job n = new Job();
@@ -415,16 +425,22 @@ public final class PrepCore {
         j.error = "";
         ClipStore s = store(j);
         if (skip != null) s.setSkip(skip);
+        if (keyIndex != null && s.syncKeys(keyIndex, keys) > 0) currentDoc = null; // say afresh how far this job is
         saveJobs();
         notifyAll();
         return status(j);
     }
 
     public synchronized void addTokens(String doc, String voice, int[] index, long[][] ids, String[] phonemes) throws IOException {
+        addTokens(doc, voice, index, ids, phonemes, null);
+    }
+
+    /** {@code keys[k]}: the wording the tokens of sentence {@code index[k]} are for (null or "": as written). */
+    public synchronized void addTokens(String doc, String voice, int[] index, long[][] ids, String[] phonemes, String[] keys) throws IOException {
         Job j = jobs.get(doc);
         if (j == null || !j.voice.equals(voice)) return;
         ClipStore s = store(j);
-        for (int k = 0; k < index.length; k++) s.addTokens(index[k], ids[k], phonemes[k]);
+        for (int k = 0; k < index.length; k++) s.addTokens(index[k], ids[k], phonemes[k], keys == null ? "" : keys[k]);
         s.flushTokens();
         notifyAll();
     }
@@ -503,6 +519,8 @@ public final class PrepCore {
     public static final class ClipResult {
         public ClipStore.Clip clip;
         public String phonemes = "";
+        /** the wording the audio was made for ("" = the sentence as written) */
+        public String key = "";
     }
 
     /** Stored audio for a sentence; null if it has not been prepared yet. */
@@ -516,6 +534,7 @@ public final class PrepCore {
         r.clip = c;
         ClipStore.Tokens t = s.readTokens(index);
         if (t != null) r.phonemes = t.phonemes;
+        r.key = s.key(index);
         return r;
     }
 
@@ -749,16 +768,18 @@ public final class PrepCore {
         try {
             ClipStore s;
             ClipStore.Tokens tok;
+            long stamp;
             synchronized (this) {
                 if (!current(j)) return;
                 s = store(j);
                 tok = s.readTokens(i);
+                stamp = s.tokenStamp(i);
             }
             if (tok == null) return;
             if (tok.ids.length <= 2) {
                 // Nothing to say (only symbols): record it so it is not looked at again.
                 synchronized (this) {
-                    if (current(j)) s.writeClip(i, null, "none", 0, 0, "");
+                    if (current(j) && s.tokenStamp(i) == stamp) s.writeClip(i, null, "none", 0, 0, "");
                 }
                 return;
             }
@@ -788,6 +809,8 @@ public final class PrepCore {
                 // The job may have been replaced or removed while this sentence
                 // was being made (its text changed, or it was deleted): drop it.
                 if (!running || !current(j)) return;
+                // ... or the sentence is now to be said differently: this audio is out of date.
+                if (s.tokenStamp(i) != stamp) return;
                 s.writeClip(i, e.data, e.ext, a.pcm.length, a.sampleRate, a.durations);
                 failures.remove(j.doc + "#" + i);
                 double seconds = a.pcm.length / (double) a.sampleRate;

@@ -7,6 +7,7 @@ import * as builtinModule from '../tts/builtin';
 import { isApp } from '../platform';
 import { prepSettingsSection, versionLine } from './prep-settings';
 import { nativeVoiceLabel, nativeVoices, openVoiceInstall, type NativeNarrator } from '../tts/native-narrator';
+import { fixesSection } from './pronounce';
 
 /** What the settings sheet can control in the reader. */
 export interface ReaderControls {
@@ -183,6 +184,23 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
     h('label', { class: 'toggle-row' }, h('span', {}, 'Follow along (scroll automatically to the sentence being read)'), follow),
   );
 
+  // ----- What the voice leaves out -----
+  type SkipKey = 'skipFootnotes' | 'skipTables' | 'skipCitations' | 'skipContents';
+  const skipRow = (key: SkipKey, title: string, desc: string) => {
+    const box = h('input', { type: 'checkbox', class: 'switch', checked: settings()[key], 'aria-label': `Leave out ${title.toLowerCase()}` });
+    box.onchange = () => updateSettings({ [key]: box.checked });
+    return h('label', { class: 'toggle-row' }, h('span', {}, h('strong', {}, title), h('small', {}, desc)), box);
+  };
+  const skipSection = h('section', { class: 'leave-out' },
+    h('h3', {}, 'Leave out when reading aloud'),
+    skipRow('skipFootnotes', 'Footnotes and references', 'The notes at the bottom of a page, the small note numbers in the text, and the list of sources at the end.'),
+    skipRow('skipTables', 'Tables and figure captions', 'Rows of figures, and lines such as “Figure 2: …” or “Source: …”.'),
+    skipRow('skipCitations', 'Citations in brackets', 'For example (Smith, 2020) or [12] in the middle of a sentence.'),
+    skipRow('skipContents', 'Contents and index pages', 'Lists of headings with page numbers.'),
+    h('p', { class: 'hint' }, 'These parts stay on the page; the voice just steps over them. In the text view they are shown in grey. To hear one anyway, tap it and choose “Read from here”.'
+      + (isApp ? ' If you prepared the audio for a document, changing these only re-makes the sentences that are affected.' : '')),
+  );
+
   // ----- Troubleshooting -----
   const results = h('div', { class: 'test-results' });
   const runBtn = h('button', { class: 'btn primary', type: 'button' }, 'Run speech test');
@@ -264,7 +282,7 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
     deviceParts.forEach((p) => (p.hidden = !dev));
   };
   showEngine();
-  body.append(engineSection, nativeSection, builtinSection, prepSection, voiceSection, trouble, followSection, help);
+  body.append(engineSection, nativeSection, builtinSection, prepSection, voiceSection, trouble, followSection, skipSection, fixesSection(), help);
   body.append(versionLine());
   openSheet('Reading settings', body, () => {
     if (speechSupported()) speechSynthesis.removeEventListener('voiceschanged', onVoices);

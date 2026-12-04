@@ -1,4 +1,4 @@
-import { speakable, type TextModel } from './textmodel';
+import type { Spoken } from './spoken';
 
 // ---------- diagnostics ----------
 
@@ -96,6 +96,8 @@ export interface NarratorLike {
   next(): void;
   prev(): void;
   setRate(rate: number): void;
+  /** What is spoken has changed (a rule or a pronunciation fix): say the current sentence afresh. */
+  refresh(): void;
   destroy(): void;
 }
 
@@ -137,7 +139,11 @@ export class Narrator implements NarratorLike {
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
 
-  constructor(private model: TextModel, private ev: NarratorEvents) {}
+  constructor(private sp: Spoken, private ev: NarratorEvents) {}
+
+  private get model() {
+    return this.sp.model;
+  }
 
   get count() {
     return this.model.sentences.length;
@@ -175,15 +181,21 @@ export class Narrator implements NarratorLike {
   }
 
   next() {
-    this.seek(this.index + 1);
+    const n = this.sp.next(this.index);
+    if (n >= 0) this.seek(n);
   }
 
   prev() {
-    this.seek(this.index - 1);
+    const p = this.sp.prev(this.index);
+    if (p >= 0) this.seek(p);
   }
 
   setRate(rate: number) {
     this.rate = rate;
+    if (this.playing) this.speakCurrent(0);
+  }
+
+  refresh() {
     if (this.playing) this.speakCurrent(0);
   }
 
@@ -211,6 +223,10 @@ export class Narrator implements NarratorLike {
 
   private speakCurrent(pauseMs: number) {
     this.halt();
+    // Parts that are left out when reading aloud are stepped over.
+    const at = this.sp.from(this.index);
+    if (at < 0) return this.finish();
+    this.index = at;
     const token = this.token;
     this.ev.onSentence(this.index);
     this.timer = setTimeout(() => this.utter(token), Math.max(pauseMs, settleDelay()));
@@ -218,15 +234,12 @@ export class Narrator implements NarratorLike {
 
   private utter(token: number) {
     if (token !== this.token || !this.playing) return;
-    const s = this.model.sentences[this.index];
-    if (!s) return this.finish();
-    const text = speakable(s.text);
-    if (!text || !/[\p{L}\p{N}]/u.test(text)) return this.advance(token);
+    const index = this.index;
+    if (!this.model.sentences[index]) return this.finish();
+    const text = this.sp.text(index);
+    if (!text) return this.advance(token);
 
     const u = new SpeechSynthesisUtterance(text);
-    // speakable() only trims; map boundary offsets back into the sentence.
-    const lead = s.text.indexOf(text.slice(0, Math.min(8, text.length)));
-    const shift = lead > 0 ? lead : 0;
     applyVoice(u, this.voice, this.mode);
     u.rate = this.rate;
     let started = false;
@@ -242,7 +255,9 @@ export class Narrator implements NarratorLike {
         const m = /^[\p{L}\p{N}'’-]+/u.exec(text.slice(e.charIndex));
         len = m ? m[0].length : 1;
       }
-      this.ev.onWord(this.index, e.charIndex + shift, e.charIndex + shift + len);
+      // What is spoken can differ from what is written: find the word on the page.
+      const [a, b] = this.sp.range(index, e.charIndex, e.charIndex + len);
+      this.ev.onWord(index, a, b);
     };
     u.onend = () => {
       if (token !== this.token) return;
@@ -298,9 +313,10 @@ export class Narrator implements NarratorLike {
 
   private advance(token: number) {
     if (token !== this.token || !this.playing) return;
-    if (this.index >= this.count - 1) return this.finish();
+    const next = this.sp.next(this.index);
+    if (next < 0) return this.finish();
     const prevPara = this.model.sentences[this.index].para;
-    this.index++;
+    this.index = next;
     // Small breath between paragraphs, like a narrator.
     const newPara = this.model.sentences[this.index].para !== prevPara;
     this.speakCurrent(newPara ? 350 / this.rate : 0);

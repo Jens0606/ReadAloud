@@ -1,5 +1,5 @@
 import type { NarratorEvents, NarratorLike } from '../speech';
-import { speakable, type TextModel } from '../textmodel';
+import type { Spoken } from '../spoken';
 import { engine, isNativeVoice, pcmToWav } from './builtin';
 import { getClip as getStoredClip, preparedSet, putClip } from '../db';
 import { encodeClip } from './encode';
@@ -41,10 +41,16 @@ export class PiperNarrator implements NarratorLike {
   /** sentences stored in the page's own database (prepared on the website or by an older app version) */
   private stored: Promise<Set<number>> | null = null;
   private jobReady: Promise<unknown> | null = null;
+  /** the version of the spoken text the service was last told about */
+  private resynced = -1;
 
-  constructor(private model: TextModel, private ev: NarratorEvents, private docId = '') {
+  constructor(private sp: Spoken, private ev: NarratorEvents, private docId = '') {
     this.audio.preload = 'auto';
     (this.audio as any).preservesPitch = true;
+  }
+
+  private get model() {
+    return this.sp.model;
   }
 
   get count() {
@@ -101,16 +107,26 @@ export class PiperNarrator implements NarratorLike {
   }
 
   next() {
-    this.seek(this.index + 1);
+    const n = this.sp.next(this.index);
+    if (n >= 0) this.seek(n);
   }
 
   prev() {
-    this.seek(this.index - 1);
+    const p = this.sp.prev(this.index);
+    if (p >= 0) this.seek(p);
   }
 
   setRate(rate: number) {
     this.rate = rate;
     this.audio.playbackRate = rate; // pitch is preserved, no re-synthesis needed
+  }
+
+  /** What is spoken changed: audio made for the old wording is not used any more. */
+  refresh() {
+    this.dropClips();
+    this.jobReady = null;
+    this.resumable = false;
+    if (this.playing) this.playCurrent();
   }
 
   setVoice(id: string | null) {
@@ -166,6 +182,10 @@ export class PiperNarrator implements NarratorLike {
     cancelAnimationFrame(this.raf);
     this.resumable = false;
     this.lastWord = -1;
+    // Parts that are left out when reading aloud are stepped over.
+    const at = this.sp.from(this.index);
+    if (at < 0) return this.finished();
+    this.index = at;
     this.ev.onSentence(this.index);
 
     const started = performance.now();
@@ -249,37 +269,50 @@ export class PiperNarrator implements NarratorLike {
 
   private advance(token: number) {
     if (token !== this.token || !this.playing) return;
-    if (this.index >= this.count - 1) {
-      this.playing = false;
-      this.stopHeartbeat();
-      this.ev.onState(false);
-      this.ev.onFinished();
-      return;
-    }
+    const next = this.sp.next(this.index);
+    if (next < 0) return this.finished();
     const prevPara = this.model.sentences[this.index].para;
-    this.index++;
+    this.index = next;
     const newPara = this.model.sentences[this.index].para !== prevPara;
     if (newPara) this.pauseTimer = setTimeout(() => this.playCurrent(), 300 / this.rate);
     else this.playCurrent();
   }
 
+  private finished() {
+    this.playing = false;
+    this.stopHeartbeat();
+    this.ev.onBuffering?.(false);
+    this.ev.onState(false);
+    this.ev.onFinished();
+  }
+
   /** Get the next few sentences ready while this one plays, and forget old ones. */
   private prefetch() {
+    const keep = new Set<number>([this.index]);
     if (this.native) {
       // The service prepares ahead by itself; just have the next clip at hand.
-      const n = this.index + 1;
-      if (n < this.count && !this.clips.has(n)) {
-        const p = this.nativeReady(n).then((c) => {
-          if (c === undefined) this.clips.delete(n);
-          return c ?? null;
-        });
-        this.clips.set(n, p);
+      const n = this.sp.next(this.index);
+      if (n >= 0) {
+        keep.add(n);
+        if (!this.clips.has(n)) {
+          const p = this.nativeReady(n).then((c) => {
+            if (c === undefined) this.clips.delete(n);
+            return c ?? null;
+          });
+          this.clips.set(n, p);
+        }
       }
     } else {
-      for (let k = 1; k <= 3; k++) if (this.index + k < this.count) this.webClip(this.index + k, false).catch(() => {});
+      let n = this.index;
+      for (let k = 1; k <= 3; k++) {
+        n = this.sp.next(n);
+        if (n < 0) break;
+        keep.add(n);
+        this.webClip(n, false).catch(() => {});
+      }
     }
     for (const i of [...this.clips.keys()]) {
-      if (i < this.index - 1 || i > this.index + 6) {
+      if (i < this.index - 1 || (i > this.index && !keep.has(i))) {
         this.clips.delete(i);
         const u = this.urls.get(i);
         if (u) URL.revokeObjectURL(u);
@@ -290,12 +323,17 @@ export class PiperNarrator implements NarratorLike {
 
   // ---------- getting clips ----------
 
-  private speakText(i: number): { text: string; lead: number } | null {
-    const s = this.model.sentences[i];
-    if (!s) return null;
-    const text = speakable(s.text);
-    if (!text || !/[\p{L}\p{N}]/u.test(text)) return null;
-    return { text, lead: Math.max(0, s.text.indexOf(text.slice(0, Math.min(8, text.length)))) };
+  /** What the voice says for sentence i (null: nothing). */
+  private speakText(i: number): string | null {
+    return this.sp.text(i) || null;
+  }
+
+  /** When each word is spoken, with the word's place in the sentence as written. */
+  private words(i: number, text: string, duration: number, counts: number[], exact?: [number, number][]): WordSpan[] {
+    return wordTimings(text, 0, duration, counts, exact).map((w) => {
+      const [start, end] = this.sp.range(i, w.start, w.end);
+      return { ...w, start, end };
+    });
   }
 
   /** The clip for sentence i, waiting for it to be made if necessary. */
@@ -331,8 +369,8 @@ export class PiperNarrator implements NarratorLike {
     this.stored ??= preparedSet(this.docId, voice).catch(() => new Set<number>());
     if (!(await this.stored).has(i)) return null;
     const s = this.model.sentences[i];
-    const sp = this.speakText(i);
-    if (!s || !sp) return null;
+    const text = this.speakText(i);
+    if (!s || !text) return null;
     let rec;
     try {
       rec = await getStoredClip(this.docId, voice, i);
@@ -340,11 +378,13 @@ export class PiperNarrator implements NarratorLike {
       return null;
     }
     if (!rec || rec.textLength !== s.text.length || voice !== this.voiceId) return null;
+    // Audio made for other wording (before a pronunciation fix, say) is made again.
+    if ((rec.sp ?? '') !== this.sp.key(i) || text !== this.speakText(i)) return null;
     const old = this.urls.get(i);
     if (old) URL.revokeObjectURL(old);
     const url = URL.createObjectURL(rec.blob);
     this.urls.set(i, url);
-    return { url, duration: rec.duration, words: wordTimings(sp.text, sp.lead, rec.duration, rec.words, rec.wordTimes) };
+    return { url, duration: rec.duration, words: this.words(i, text, rec.duration, rec.words, rec.wordTimes) };
   }
 
   /** Website (and light voices): make the clip in the page's voice engine, and keep a copy. */
@@ -352,17 +392,20 @@ export class PiperNarrator implements NarratorLike {
     const have = this.clips.get(i);
     if (have) return have;
     const s = this.model.sentences[i];
-    const sp = this.speakText(i);
+    const text = this.speakText(i);
     let p: Promise<Clip | null>;
-    if (!sp) p = Promise.resolve(null);
+    if (!text) p = Promise.resolve(null);
     else {
       const voice = this.voiceId;
-      p = this.storedClip(i).then((stored) => stored ?? engine.synth(sp.text, urgent).then((r) => {
-        if (voice !== this.voiceId) return null;
+      const version = this.sp.version;
+      const key = this.sp.key(i);
+      p = this.storedClip(i).then((stored) => stored ?? engine.synth(text, urgent).then((r) => {
+        // The voice or the wording changed while this was being made: it is not used.
+        if (voice !== this.voiceId || version !== this.sp.version) return null;
         const duration = r.pcm.length / r.sampleRate;
         if (this.docId && voice) {
           encodeClip(r.pcm, r.sampleRate)
-            .then((blob) => putClip(this.docId, voice, i, { blob, duration, words: r.words, wordTimes: r.wordTimes, textLength: s.text.length }))
+            .then((blob) => putClip(this.docId, voice, i, { blob, duration, words: r.words, wordTimes: r.wordTimes, textLength: s.text.length, ...(key ? { sp: key } : {}) }))
             .then(() => this.stored?.then((set) => set.add(i)))
             .catch(() => {});
         }
@@ -372,7 +415,7 @@ export class PiperNarrator implements NarratorLike {
         const log = ((window as any).__raSynth ??= []) as unknown[];
         log.push({ ms: Math.round(r.ms), audio: Math.round(duration * 1000), exact: !!r.wordTimes });
         if (log.length > 50) log.shift();
-        return { url, duration, words: wordTimings(sp.text, sp.lead, duration, r.words, r.wordTimes) };
+        return { url, duration, words: this.words(i, text, duration, r.words, r.wordTimes) };
       }));
       p.catch(() => this.clips.delete(i));
     }
@@ -382,27 +425,40 @@ export class PiperNarrator implements NarratorLike {
 
   /** App: a clip the service has already stored (undefined if not ready yet). */
   private async nativeReady(i: number): Promise<Clip | null | undefined> {
-    const sp = this.speakText(i);
-    if (!sp) return null;
+    const text = this.speakText(i);
+    if (!text) return null;
+    const version = this.sp.version;
     const r = await nativePrep.clip(this.docId, this.voiceId!, i).catch(() => null);
-    if (r === 'skip') return null;
     if (!r) return undefined;
-    return { url: r.url, duration: r.duration, words: wordTimings(sp.text, sp.lead, r.duration, r.words, r.wordTimes) };
+    if (r.key !== this.sp.key(i) && this.resynced !== version) {
+      // Made for other wording (before a pronunciation fix, say): the service
+      // is told what is spoken now, and makes this sentence again.
+      this.resynced = version;
+      this.jobReady = null;
+      return undefined;
+    }
+    if (!r.clip) return null;
+    return { url: r.clip.url, duration: r.clip.duration, words: this.words(i, text, r.clip.duration, r.clip.words, r.clip.wordTimes) };
+  }
+
+  /** The service needs a job for this document; reading alone creates a
+   *  paused one, which is prepared only as far as the reader listens. */
+  private job(focus: number): Promise<unknown> {
+    this.jobReady ??= nativePrep.ensureJob(this.docId, this.voiceId!, { paused: true, focus, spoken: this.sp });
+    const job = this.jobReady;
+    return job.catch((e) => {
+      if (this.jobReady === job) this.jobReady = null;
+      throw e;
+    });
   }
 
   /** App: wait for the service to prepare sentence i (it is told to work here first). */
   private async nativeClip(i: number, token: number, note: (label: string, detail?: string) => void): Promise<Clip | null> {
     const voiceId = this.voiceId!;
-    // The service needs a job for this document; reading alone creates a
-    // paused one, which is prepared only as far as the reader listens.
-    this.jobReady ??= nativePrep.ensureJob(this.docId, voiceId, { paused: true, focus: i });
-    await this.jobReady.catch((e) => {
-      this.jobReady = null;
-      throw e;
-    });
     const begun = performance.now();
     for (;;) {
       if (token !== this.token || voiceId !== this.voiceId) throw new Superseded();
+      await this.job(i);
       const c = await this.nativeReady(i);
       if (c !== undefined) return c;
       nativePrep.live(this.docId, voiceId, i);

@@ -15,11 +15,17 @@ import java.util.BitSet;
  * The prepared speech of one document in one voice, kept as ordinary files:
  *
  * <pre>
- * tokens.tsv   index TAB phoneme-ids(csv) TAB phonemes      (what to say)
+ * tokens.tsv   index TAB phoneme-ids(csv) TAB phonemes [TAB key]   (what to say)
  * meta.tsv     index TAB ext TAB samples TAB rate TAB durations(csv)
  * clips/N.ogg  the audio of sentence N
  * skip.txt     sentences that need no audio from here
  * </pre>
+ *
+ * The key says which wording a sentence's tokens were made for: nothing when
+ * it is spoken as written, otherwise a short fingerprint of what is said
+ * instead (a citation left out, a name pronounced differently). When the
+ * wanted key changes, that one sentence is made again: a line
+ * {@code index TAB !} in either file takes back everything before it.
  *
  * Every finished sentence is written to disk and flushed straight away
  * (audio first, then its line in meta.tsv), so a crash or power cut loses at
@@ -59,6 +65,7 @@ public final class ClipStore {
     private final File clipsDir;
     private final long[] tokenAt;
     private final long[] metaAt;
+    private final String[] keyAt; // null: spoken as written
     private final BitSet done = new BitSet();
     private final BitSet skip = new BitSet();
     private int tokenCount;
@@ -74,6 +81,7 @@ public final class ClipStore {
         if (!clipsDir.isDirectory() && !clipsDir.mkdirs()) throw new IOException("Cannot create " + clipsDir);
         tokenAt = new long[this.total];
         metaAt = new long[this.total];
+        keyAt = new String[this.total];
         Arrays.fill(tokenAt, -1);
         Arrays.fill(metaAt, -1);
         index(tokensFile, tokenAt, false);
@@ -108,7 +116,10 @@ public final class ClipStore {
             long pos = 0;
             long lineStart = 0;
             ByteArrayOutputStream head = new ByteArrayOutputStream(16);
-            boolean inHead = true;
+            ByteArrayOutputStream key = new ByteArrayOutputStream(16);
+            int tabs = 0;
+            int second = -1; // the first byte of the second field
+            int secondLength = 0;
             int c;
             while ((c = in.read()) >= 0) {
                 pos++;
@@ -116,17 +127,34 @@ public final class ClipStore {
                     try {
                         int i = Integer.parseInt(head.toString("US-ASCII"));
                         if (i >= 0 && i < total) {
-                            at[i] = lineStart;
-                            if (isMeta) done.set(i);
+                            if (tabs == 1 && secondLength == 1 && second == '!') {
+                                // Taken back: this sentence is to be made again.
+                                at[i] = -1;
+                                if (isMeta) done.clear(i);
+                                else keyAt[i] = null;
+                            } else {
+                                at[i] = lineStart;
+                                if (isMeta) done.set(i);
+                                else keyAt[i] = tabs >= 3 && key.size() > 0 ? key.toString("US-ASCII") : null;
+                            }
                         }
                     } catch (NumberFormatException ignored) {}
                     head.reset();
-                    inHead = true;
+                    key.reset();
+                    tabs = 0;
+                    second = -1;
+                    secondLength = 0;
                     lineStart = pos;
                     goodEnd = pos;
-                } else if (inHead) {
-                    if (c == '\t') inHead = false;
-                    else if (head.size() < 12) head.write(c);
+                } else if (c == '\t') {
+                    tabs++;
+                } else if (tabs == 0) {
+                    if (head.size() < 12) head.write(c);
+                } else if (tabs == 1) {
+                    if (secondLength == 0) second = c;
+                    if (secondLength < 2) secondLength++;
+                } else if (tabs == 3 && !isMeta) {
+                    if (key.size() < 16) key.write(c);
                 }
             }
         }
@@ -160,7 +188,13 @@ public final class ClipStore {
     // ---------- tokens ----------
 
     public synchronized void addTokens(int i, long[] ids, String phonemes) throws IOException {
+        addTokens(i, ids, phonemes, "");
+    }
+
+    /** {@code key}: which wording these tokens are for ("" = the sentence as written). */
+    public synchronized void addTokens(int i, long[] ids, String phonemes, String key) throws IOException {
         if (i < 0 || i >= total || tokenAt[i] >= 0) return;
+        key = cleanKey(key);
         if (tokensOut == null) tokensOut = new FileOutputStream(tokensFile, true);
         StringBuilder sb = new StringBuilder(ids.length * 4 + phonemes.length() + 16);
         sb.append(i).append('\t');
@@ -168,11 +202,96 @@ public final class ClipStore {
             if (k > 0) sb.append(',');
             sb.append(ids[k]);
         }
-        sb.append('\t').append(phonemes.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')).append('\n');
+        sb.append('\t').append(phonemes.replace('\t', ' ').replace('\n', ' ').replace('\r', ' '));
+        if (!key.isEmpty()) sb.append('\t').append(key);
+        sb.append('\n');
         long at = tokensFile.length();
         tokensOut.write(sb.toString().getBytes(StandardCharsets.UTF_8));
         tokenAt[i] = at;
+        keyAt[i] = key.isEmpty() ? null : key;
         tokenCount++;
+    }
+
+    private static String cleanKey(String key) {
+        if (key == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int k = 0; k < key.length() && sb.length() < 16; k++) {
+            char ch = key.charAt(k);
+            if (ch > ' ' && ch < 127 && ch != '!') sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    /** The wording the stored tokens of sentence i were made for ("" = as written, or nothing stored). */
+    public synchronized String key(int i) {
+        return i < 0 || i >= total || keyAt[i] == null ? "" : keyAt[i];
+    }
+
+    /**
+     * Changes whenever the tokens of sentence i are replaced, so that audio
+     * made from tokens that have since been taken back is not stored.
+     */
+    public synchronized long tokenStamp(int i) {
+        return i < 0 || i >= total ? -1 : tokenAt[i];
+    }
+
+    /**
+     * Brings the store in line with how the sentences are to be spoken now.
+     * {@code index[k]} is to be spoken with wording {@code keys[k]}; every
+     * other sentence as written. A sentence whose tokens or audio were made
+     * for other wording is forgotten, so that it is made again. The key "-"
+     * means the sentence is not spoken at all: what is stored for it is kept
+     * for the day it is spoken again.
+     *
+     * @return how many sentences will be made again
+     */
+    public synchronized int syncKeys(int[] index, String[] keys) throws IOException {
+        String[] want = new String[total];
+        if (index != null) {
+            for (int k = 0; k < index.length; k++) {
+                int i = index[k];
+                if (i >= 0 && i < total) want[i] = keys != null && k < keys.length ? cleanKey(keys[k]) : "";
+            }
+        }
+        int[] redo = new int[16];
+        int n = 0;
+        for (int i = 0; i < total; i++) {
+            if (tokenAt[i] < 0 && metaAt[i] < 0) continue;
+            String w = want[i] == null ? "" : want[i];
+            if (w.equals("-") || w.equals(key(i))) continue;
+            if (n == redo.length) redo = Arrays.copyOf(redo, n * 2);
+            redo[n++] = i;
+        }
+        if (n == 0) return 0;
+        // The audio goes first and its tokens last: if this is cut short, the
+        // old tokens (with their old key) are still there and are found again.
+        boolean metaChanged = false;
+        for (int k = 0; k < n; k++) {
+            int i = redo[k];
+            if (metaAt[i] < 0) continue;
+            if (metaOut == null) metaOut = new FileOutputStream(metaFile, true);
+            metaOut.write((i + "\t!\n").getBytes(StandardCharsets.US_ASCII));
+            metaAt[i] = -1;
+            done.clear(i);
+            metaChanged = true;
+        }
+        if (metaChanged) {
+            metaOut.flush();
+            metaOut.getFD().sync();
+        }
+        for (int k = 0; k < n; k++) {
+            int i = redo[k];
+            new File(clipsDir, i + ".ogg").delete();
+            new File(clipsDir, i + ".wav").delete();
+            if (tokenAt[i] < 0) continue;
+            if (tokensOut == null) tokensOut = new FileOutputStream(tokensFile, true);
+            tokensOut.write((i + "\t!\n").getBytes(StandardCharsets.US_ASCII));
+            tokenAt[i] = -1;
+            keyAt[i] = null;
+            tokenCount--;
+        }
+        flushTokens();
+        return n;
     }
 
     /** Makes sure the token lines written so far are safely on disk. */
@@ -194,7 +313,7 @@ public final class ClipStore {
     public synchronized Tokens readTokens(int i) throws IOException {
         if (!hasTokens(i)) return null;
         if (tokensOut != null) tokensOut.flush();
-        String[] p = readLine(tokensFile, tokenAt[i]).split("\t", 3);
+        String[] p = readLine(tokensFile, tokenAt[i]).split("\t", 4);
         if (p.length < 2) return null;
         String[] parts = p[1].isEmpty() ? new String[0] : p[1].split(",");
         long[] ids = new long[parts.length];

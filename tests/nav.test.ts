@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chapterAt, cleanTitle, detectChapters, firstSentenceOfPage, outlineChapters, pageOfSentence } from '../src/chapters';
+import { chapterAt, cleanTitle, detectChapters, firstSentenceOfPage, mainChapters, outlineChapters, pageOfSentence } from '../src/chapters';
 import { Finder, fold } from '../src/search';
 import { buildModel } from '../src/textmodel';
 import type { DocText, PageText } from '../src/types';
@@ -192,5 +192,24 @@ describe('search', () => {
     expect(s.match).toBe('forecast');
     expect(s.pre.endsWith('cash-flow ')).toBe(true);
     expect((s.pre + s.match + s.post).includes('forecast.')).toBe(true);
+  });
+});
+
+describe('the chapters the chapter buttons step through', () => {
+  const c = (title: string, level: number, sentence: number) => ({ title, level, page: 1, sentence });
+
+  it('uses the top level when it has more than one chapter', () => {
+    const list = [c('One', 0, 0), c('1.1', 1, 4), c('1.2', 1, 9), c('Two', 0, 20), c('2.1', 1, 22)];
+    expect(mainChapters(list).map((x) => x.title)).toEqual(['One', 'Two']);
+  });
+
+  it('goes one level down when everything hangs under a single title', () => {
+    const list = [c('The Book', 0, 0), c('Part 1', 1, 3), c('Part 2', 1, 30), c('2.1', 2, 33)];
+    expect(mainChapters(list).map((x) => x.title)).toEqual(['The Book', 'Part 1', 'Part 2']);
+  });
+
+  it('gives back what there is when there is hardly anything', () => {
+    expect(mainChapters([])).toEqual([]);
+    expect(mainChapters([c('Only', 0, 0)]).length).toBe(1);
   });
 });

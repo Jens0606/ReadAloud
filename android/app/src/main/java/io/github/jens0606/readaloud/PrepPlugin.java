@@ -171,9 +171,23 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
                 String doc = call.getString("doc");
                 String voice = call.getString("voice");
                 if (doc == null || voice == null) throw new IllegalArgumentException("doc and voice are required");
+                // Sentences that are not spoken as written, with a fingerprint of what is said instead.
+                int[] keyIndex = null;
+                String[] keys = null;
+                if (call.hasOption("keys")) {
+                    JSArray list = call.getArray("keys");
+                    int n = list == null ? 0 : list.length();
+                    keyIndex = new int[n];
+                    keys = new String[n];
+                    for (int k = 0; k < n; k++) {
+                        JSONObject it = list.getJSONObject(k);
+                        keyIndex[k] = it.getInt("i");
+                        keys[k] = it.optString("k", "");
+                    }
+                }
                 PrepCore.Status s = prep.core.startJob(
                     doc, voice, call.getString("title", ""), call.getInt("total", 0), call.getString("fingerprint", ""),
-                    call.hasOption("skip") ? ints(call.getArray("skip")) : null,
+                    call.hasOption("skip") ? ints(call.getArray("skip")) : null, keyIndex, keys,
                     Boolean.TRUE.equals(call.getBoolean("paused", false)), call.getInt("focus", 0));
                 PrepService.ensureStarted(getContext());
                 call.resolve(json(s));
@@ -192,6 +206,7 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
                 int[] index = new int[n];
                 long[][] ids = new long[n][];
                 String[] ph = new String[n];
+                String[] keys = new String[n];
                 for (int k = 0; k < n; k++) {
                     JSONObject it = items.getJSONObject(k);
                     index[k] = it.getInt("i");
@@ -199,8 +214,9 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
                     ids[k] = new long[a.length()];
                     for (int m = 0; m < ids[k].length; m++) ids[k][m] = a.getLong(m);
                     ph[k] = it.optString("ph", "");
+                    keys[k] = it.optString("k", "");
                 }
-                prep.core.addTokens(call.getString("doc", ""), call.getString("voice", ""), index, ids, ph);
+                prep.core.addTokens(call.getString("doc", ""), call.getString("voice", ""), index, ids, ph, keys);
                 call.resolve();
             } catch (Exception e) {
                 call.reject(message(e));
@@ -271,6 +287,7 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
             try {
                 PrepCore.ClipResult r = prep.core.getClip(call.getString("doc", ""), call.getString("voice", ""), call.getInt("index", -1));
                 JSObject o = new JSObject();
+                if (r != null) o.put("key", r.key);
                 if (r == null) {
                     o.put("state", "missing");
                 } else if (r.clip.file == null) {

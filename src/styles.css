@@ -190,7 +190,7 @@ a { color: var(--accent); }
   padding: 4px max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 .player-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
-.player-main { display: flex; align-items: center; gap: 12px; }
+.player-main { display: flex; align-items: center; gap: 6px; }
 .player-side { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .player-side.end { justify-content: flex-end; }
 .player-status { display: flex; flex-direction: column; font-size: 0.85rem; color: var(--muted); min-width: 0; cursor: pointer; border-radius: 10px; padding: 4px 8px; margin-left: -8px; }
@@ -212,9 +212,29 @@ a { color: var(--accent); }
 }
 .icon-btn[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
 .seek { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
-@media (max-width: 700px) {
-  .player-row { grid-template-columns: 1fr; justify-items: center; gap: 4px; }
+.icon-btn.chap { color: var(--muted); }
+.icon-btn.sleep { position: relative; }
+.icon-btn.sleep .sleep-left { position: absolute; left: 0; right: 0; bottom: 1px; font-size: 0.62rem; font-weight: 700; line-height: 1; text-align: center; }
+.icon-btn.sleep .sleep-left:empty { display: none; }
+.icon-btn.sleep[aria-pressed='true'] .icon { transform: translateY(-5px); }
+/* Seven buttons in the middle: stack the bar before they get squeezed. */
+@media (max-width: 1100px) {
+  /* Tablet held upright: still one row, the buttons just sit a little right of centre. */
+  .player-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+}
+@media (max-width: 860px) {
+  .player-row { grid-template-columns: 1fr; justify-items: center; gap: 2px; }
   .player-side { justify-content: center; }
+  .player-status { flex-direction: row; gap: 8px; align-items: baseline; margin-left: 0; }
+}
+@media (max-width: 520px) {
+  .player-main { gap: 0; }
+  .player-main .icon-btn.big { width: 48px; height: 48px; }
+  .player-main .icon-btn.chap { width: 40px; }
+  .play-btn { width: 60px; height: 60px; margin: 0 4px; }
+}
+@media (max-width: 400px) {
+  .player-main .icon-btn.chap { display: none; }
 }
 
 /* ---------- Sheets & popovers ---------- */
@@ -254,7 +274,7 @@ a { color: var(--accent); }
 
 [hidden] { display: none !important; }
 /* Keep messages clear of the audio bar. */
-body:has(.player) #toasts { bottom: 150px; }
+body:has(.player) #toasts { bottom: var(--toast-bottom, 150px); }
 .test-results dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: 0.95rem; }
 .test-results dt { font-weight: 600; }
 .test-results dd { margin: 0; overflow-wrap: anywhere; }
@@ -600,3 +620,23 @@ body:has(.immersive) #toasts { bottom: 84px; }
   .topbar .doc-title { display: none; }
   .topbar { overflow-x: auto; scrollbar-width: none; }
 }
+
+/* ---------- Listening: sleep timer, parts left out, pronunciation ---------- */
+.sleep-pop { width: min(360px, calc(100vw - 48px)); }
+.sleep-pop .chips { margin-top: 12px; }
+.sleep-pop .chip { flex: 1 1 96px; }
+.sleep-state { margin: 6px 0 0; color: var(--muted); font-size: 0.95rem; line-height: 1.4; min-height: 1.4em; }
+/* Parts the voice steps over are still there to read, just quieter. */
+.reader-text p.quiet { opacity: 0.55; }
+.reader-text p.quiet:has(.s.active) { opacity: 1; }
+.toggle-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.toggle-row > span small { color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
+.leave-out .toggle-row { padding: 6px 0; }
+.fix-list { display: flex; flex-direction: column; }
+.fix-row { display: flex; align-items: center; gap: 4px; min-height: var(--tap); border-bottom: 1px solid var(--border); }
+.fix-row:last-child { border-bottom: 0; }
+.fix-words { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; font-weight: 600; }
+.field .text-input { font-weight: 400; font-size: 1.05rem; }
+.say-form .hint { margin: 14px 0 0; }
+.ann-btn.say .icon { width: 20px; height: 20px; }

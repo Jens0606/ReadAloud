@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PrepPlugin.class);
         registerPlugin(FilesPlugin.class);
+        registerPlugin(MediaPlugin.class);
         super.onCreate(savedInstanceState);
         Bridge bridge = getBridge();
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {

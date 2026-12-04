@@ -3,8 +3,9 @@
 // the text to speak, as phoneme ids, and relays its progress.
 import { Capacitor } from '@capacitor/core';
 import { getDoc, getText, preparedSet } from '../db';
-import { settings } from '../settings';
-import { buildModel, speakable, textFingerprint, type TextModel } from '../textmodel';
+import { onSettings, settings, speechRules } from '../settings';
+import { classify, Spoken } from '../spoken';
+import { buildModel, textFingerprint, type TextModel } from '../textmodel';
 import type { DocMeta } from '../types';
 import { engine, kokoroStyleName } from './builtin';
 import { kokoroWordTimes } from './kokoro-common';
@@ -17,11 +18,10 @@ export interface ReadyClip {
   wordTimes?: [number, number][];
 }
 
-const hasSpeech = (t: string) => /[\p{L}\p{N}]/u.test(speakable(t));
-
 class NativePrep extends EventTarget {
   private started: Promise<void> | null = null;
-  private docs = new Map<string, { meta: DocMeta; model: TextModel }>();
+  private docs = new Map<string, { meta: DocMeta; model: TextModel; spoken: Spoken }>();
+  private rules = '';
   private feeding = new Map<string, Promise<void>>();
   private focus = new Map<string, number>();
   private urgent = new Set<string>();
@@ -41,6 +41,14 @@ class NativePrep extends EventTarget {
           this.wake();
         });
         await Prep.addListener('clipReady', () => this.wake());
+        // What is left out or said differently changed: work it out again for every document.
+        this.rules = JSON.stringify(speechRules());
+        onSettings(() => {
+          const now = JSON.stringify(speechRules());
+          if (now === this.rules) return;
+          this.rules = now;
+          this.docs.clear();
+        });
         await this.applyEffort();
         const { jobs } = await Prep.jobs();
         for (const j of jobs) {
@@ -83,7 +91,8 @@ class NativePrep extends EventTarget {
     if (!d) {
       const [meta, text] = await Promise.all([getDoc(docId), getText(docId)]);
       if (!meta || !text) throw new Error('Document not found');
-      d = { meta, model: buildModel(text) };
+      const model = buildModel(text);
+      d = { meta, model, spoken: new Spoken(model, classify(text, model), speechRules()) };
       if (this.docs.size >= 2) this.docs.delete(this.docs.keys().next().value!);
       this.docs.set(docId, d);
     }
@@ -101,20 +110,23 @@ class NativePrep extends EventTarget {
    * `paused` only matters for a new job: a paused job is prepared only as
    * far as the reader listens; an active one is prepared in full.
    */
-  async ensureJob(docId: string, voiceId: string, o: { paused: boolean; focus?: number }): Promise<NativeStatus> {
+  async ensureJob(docId: string, voiceId: string, o: { paused: boolean; focus?: number; spoken?: Spoken }): Promise<NativeStatus> {
     await this.init();
-    const { meta, model } = await this.doc(docId);
+    const d = await this.doc(docId);
+    // The open document knows best what is spoken (it may read a part that is normally left out).
+    if (o.spoken) d.spoken = o.spoken;
+    const { meta, model, spoken } = d;
     const voice = kokoroStyleName(voiceId);
-    // Sentences with nothing to say, and ones already stored by an earlier
-    // version of the app, need no work.
+    // Sentences with nothing to say or that are left out, and ones already
+    // stored (as they are spoken now) by an earlier version of the app, need no work.
     const skip: number[] = [];
     const old = await preparedSet(docId, voiceId).catch(() => new Set<number>());
-    for (const s of model.sentences) if (old.has(s.index) || !hasSpeech(s.text)) skip.push(s.index);
+    for (const s of model.sentences) if (spoken.silent(s.index) || (old.has(s.index) && spoken.key(s.index) === '')) skip.push(s.index);
     const focus = o.focus ?? meta.position;
     this.focus.set(docId, focus);
     const status = await Prep.startJob({
       doc: docId, voice, title: meta.title, total: model.sentences.length,
-      fingerprint: textFingerprint(model), skip, paused: o.paused, focus,
+      fingerprint: textFingerprint(model), skip, keys: spoken.keys(), paused: o.paused, focus,
     });
     this.statuses.set(docId, status);
     this.dispatchEvent(new CustomEvent('status', { detail: status }));
@@ -130,7 +142,6 @@ class NativePrep extends EventTarget {
       return running;
     }
     const run = (async () => {
-      const { model } = await this.doc(docId);
       const british = /^b[fm]_/.test(voice);
       for (;;) {
         this.refeed.delete(docId);
@@ -140,15 +151,19 @@ class NativePrep extends EventTarget {
           if (this.refeed.has(docId)) continue;
           break;
         }
-        const items: { i: number; ids: number[]; ph: string }[] = [];
+        // Looked up each round: what is spoken can change while this runs.
+        const { model, spoken } = await this.doc(docId);
+        const items: { i: number; ids: number[]; ph: string; k?: string }[] = [];
         for (const i of indices) {
-          const s = model.sentences[i];
-          if (!s) continue;
+          if (!model.sentences[i]) continue;
+          const text = spoken.text(i);
+          const k = spoken.key(i) || undefined;
           try {
-            const tok = await engine.tokenize(speakable(s.text), british);
-            items.push({ i, ids: tok.ids, ph: tok.phonemes });
+            if (!text) throw new Error('nothing to say');
+            const tok = await engine.tokenize(text, british);
+            items.push({ i, ids: tok.ids, ph: tok.phonemes, k });
           } catch {
-            items.push({ i, ids: [0, 0], ph: '' }); // cannot be spoken: the service skips it
+            items.push({ i, ids: [0, 0], ph: '', k }); // cannot be spoken: the service skips it
           }
         }
         await Prep.addTokens({ doc: docId, voice, items });
@@ -176,18 +191,25 @@ class NativePrep extends EventTarget {
     Prep.endLive().catch(() => {});
   }
 
-  /** Stored audio for a sentence: a clip, 'skip' (nothing to say) or null (not ready yet). */
-  async clip(docId: string, voiceId: string, index: number): Promise<ReadyClip | 'skip' | null> {
+  /**
+   * Stored audio for a sentence, with the fingerprint of the wording it was
+   * made for; `clip` is null when there is nothing to play. Null: not ready yet.
+   */
+  async clip(docId: string, voiceId: string, index: number): Promise<{ key: string; clip: ReadyClip | null } | null> {
     const r = await Prep.getClip({ doc: docId, voice: kokoroStyleName(voiceId), index });
-    if (r.state === 'skip') return 'skip';
+    const key = r.key ?? '';
+    if (r.state === 'skip') return { key, clip: null };
     if (r.state !== 'ready' || !r.path) return null;
     const durs = r.durations ? r.durations.split(',').map(Number) : null;
     const { words, wordTimes } = kokoroWordTimes(r.phonemes ?? '', durs && durs.length > 2 ? durs : null);
     return {
-      url: Capacitor.convertFileSrc(r.path),
-      duration: (r.samples ?? 0) / (r.sampleRate || 24000),
-      words,
-      wordTimes,
+      key,
+      clip: {
+        url: Capacitor.convertFileSrc(r.path),
+        duration: (r.samples ?? 0) / (r.sampleRate || 24000),
+        words,
+        wordTimes,
+      },
     };
   }
 

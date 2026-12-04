@@ -40,10 +40,17 @@ public class AppFlowTest {
 
     private static final String PDF2_BASE64 = "JVBERi0xLjQKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUgo+PgplbmRvYmoKMiAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjEgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iagozIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhLUJvbGQgL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YyIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKNCAwIG9iago8PAovQ29udGVudHMgOCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago1IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0F1dGhvciAoXChhbm9ueW1vdXNcKSkgL0NyZWF0aW9uRGF0ZSAoRDoyMDI2MTIwMzIxMTYyOCswMCcwMCcpIC9DcmVhdG9yIChcKHVuc3BlY2lmaWVkXCkpIC9LZXl3b3JkcyAoKSAvTW9kRGF0ZSAoRDoyMDI2MTIwMzIxMTYyOCswMCcwMCcpIC9Qcm9kdWNlciAoUmVwb3J0TGFiIFBERiBMaWJyYXJ5IC0gXChvcGVuc291cmNlXCkpIAogIC9TdWJqZWN0IChcKHVuc3BlY2lmaWVkXCkpIC9UaXRsZSAoTGl2ZSBSZWFkaW5nIE1lbW8pIC9UcmFwcGVkIC9GYWxzZQo+PgplbmRvYmoKNyAwIG9iago8PAovQ291bnQgMSAvS2lkcyBbIDQgMCBSIF0gL1R5cGUgL1BhZ2VzCj4+CmVuZG9iago4IDAgb2JqCjw8Ci9GaWx0ZXIgWyAvQVNDSUk4NURlY29kZSAvRmxhdGVEZWNvZGUgXSAvTGVuZ3RoIDQxMAo+PgpzdHJlYW0KR2F0PWYwaSxcQCY7QmxWTURrVGhNKm4hJCQ3W1NZO0JaW1pScDhpaWEiRTQ0T0ZQVHE3N10qSFdOdFUkbih0Yig1ImlpLEFEJEpsXEJmLW0tbTk3Ny0wLmJET0tHYjJVNXFpbz0zYWFnQjJZUGksJVV1ZUU9ZVFnQF4jXURhMlhRUC0nN0JALlM2TCwoRyI7VD86WWdiPGBpO2YvczNnbF06J3AlXVJJbUgydWdsQ2B1JC5gIjdcKW1nQ1pRSSlEdWUiTW1dbUYpP2pINFRiXldxIiZ1LCgnbU9dIkRwYGtnO00hN0UwMjwvIVtxPz5lJkkqKFxHLk0raF87UlpJP3E9WmxGXy5PbjZMQilyZHU2QW4vcGg+JkJBJzFkRTJkVE8zIWplcWNIaC9qVkdFOChjcXBxQUJmbVZXXTpwSmtuRV9EQE4zWWAnV2pETHJAKy8hPVtCaEchaGU0LXJdOilMZGgoP25uVm06Wi5ZIV9GbFZAO0A7VmIlUjRtMUd1YSFgLilWZ1E9Z25GaS5RLTZzazFJX1Jvfj5lbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCA5CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDA2MSAwMDAwMCBuIAowMDAwMDAwMTAyIDAwMDAwIG4gCjAwMDAwMDAyMDkgMDAwMDAgbiAKMDAwMDAwMDMyMSAwMDAwMCBuIAowMDAwMDAwNTI0IDAwMDAwIG4gCjAwMDAwMDA1OTIgMDAwMDAgbiAKMDAwMDAwMDg3NiAwMDAwMCBuIAowMDAwMDAwOTM1IDAwMDAwIG4gCnRyYWlsZXIKPDwKL0lEIApbPDg2MTQwODA0ZWVlNzg4NDIzZTdjYTk1ZTM4NGE5ZmRjPjw4NjE0MDgwNGVlZTc4ODQyM2U3Y2E5NWUzODRhOWZkYz5dCiUgUmVwb3J0TGFiIGdlbmVyYXRlZCBQREYgZG9jdW1lbnQgLS0gZGlnZXN0IChvcGVuc291cmNlKQoKL0luZm8gNiAwIFIKL1Jvb3QgNSAwIFIKL1NpemUgOQo+PgpzdGFydHhyZWYKMTQzNQolJUVPRgo=";
 
+    /** A six-page report with a contents page, footnotes, citations, a table, captions and a reference list. */
+    private static final String PDF3_BASE64 = "JVBERi0xLjQKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUiAvRjMgNCAwIFIKPj4KZW5kb2JqCjIgMCBvYmoKPDwKL0Jhc2VGb250IC9IZWx2ZXRpY2EgL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YxIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKMyAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYS1Cb2xkIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMiAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjQgMCBvYmoKPDwKL0Jhc2VGb250IC9UaW1lcy1Sb21hbiAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjMgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iago1IDAgb2JqCjw8Ci9Db250ZW50cyAyMCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCAxOSAwIFIgL1Jlc291cmNlcyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKNiAwIG9iago8PAovQ29udGVudHMgMjEgMCBSIC9NZWRpYUJveCBbIDAgMCA1OTUuMjc1NiA4NDEuODg5OCBdIC9QYXJlbnQgMTkgMCBSIC9SZXNvdXJjZXMgPDwKL0ZvbnQgMSAwIFIgL1Byb2NTZXQgWyAvUERGIC9UZXh0IC9JbWFnZUIgL0ltYWdlQyAvSW1hZ2VJIF0KPj4gL1JvdGF0ZSAwIC9UcmFucyA8PAoKPj4gCiAgL1R5cGUgL1BhZ2UKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0NvbnRlbnRzIDIyIDAgUiAvTWVkaWFCb3ggWyAwIDAgNTk1LjI3NTYgODQxLjg4OTggXSAvUGFyZW50IDE5IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago4IDAgb2JqCjw8Ci9Db250ZW50cyAyMyAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCAxOSAwIFIgL1Jlc291cmNlcyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKOSAwIG9iago8PAovQ29udGVudHMgMjQgMCBSIC9NZWRpYUJveCBbIDAgMCA1OTUuMjc1NiA4NDEuODg5OCBdIC9QYXJlbnQgMTkgMCBSIC9SZXNvdXJjZXMgPDwKL0ZvbnQgMSAwIFIgL1Byb2NTZXQgWyAvUERGIC9UZXh0IC9JbWFnZUIgL0ltYWdlQyAvSW1hZ2VJIF0KPj4gL1JvdGF0ZSAwIC9UcmFucyA8PAoKPj4gCiAgL1R5cGUgL1BhZ2UKPj4KZW5kb2JqCjEwIDAgb2JqCjw8Ci9Db250ZW50cyAyNSAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCAxOSAwIFIgL1Jlc291cmNlcyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKMTEgMCBvYmoKPDwKL091dGxpbmVzIDEzIDAgUiAvUGFnZU1vZGUgL1VzZU5vbmUgL1BhZ2VzIDE5IDAgUiAvVHlwZSAvQ2F0YWxvZwo+PgplbmRvYmoKMTIgMCBvYmoKPDwKL0F1dGhvciAoYW5vbnltb3VzKSAvQ3JlYXRpb25EYXRlIChEOjIwMjYxMjA0MjE1ODEwKzAwJzAwJykgL0NyZWF0b3IgKGFub255bW91cykgL0tleXdvcmRzICgpIC9Nb2REYXRlIChEOjIwMjYxMjA0MjE1ODEwKzAwJzAwJykgL1Byb2R1Y2VyIChSZXBvcnRMYWIgUERGIExpYnJhcnkgLSBcKG9wZW5zb3VyY2VcKSkgCiAgL1N1YmplY3QgKHVuc3BlY2lmaWVkKSAvVGl0bGUgKExpcXVpZGl0eSBSZXBvcnQpIC9UcmFwcGVkIC9GYWxzZQo+PgplbmRvYmoKMTMgMCBvYmoKPDwKL0NvdW50IDUgL0ZpcnN0IDE0IDAgUiAvTGFzdCAxOCAwIFIgL1R5cGUgL091dGxpbmVzCj4+CmVuZG9iagoxNCAwIG9iago8PAovRGVzdCBbIDUgMCBSIC9GaXQgXSAvTmV4dCAxNSAwIFIgL1BhcmVudCAxMyAwIFIgL1RpdGxlIChJbnRyb2R1Y3Rpb24pCj4+CmVuZG9iagoxNSAwIG9iago8PAovRGVzdCBbIDcgMCBSIC9GaXQgXSAvTmV4dCAxNiAwIFIgL1BhcmVudCAxMyAwIFIgL1ByZXYgMTQgMCBSIC9UaXRsZSAoMSBXaHkgbGlxdWlkaXR5IG1hdHRlcnMpCj4+CmVuZG9iagoxNiAwIG9iago8PAovRGVzdCBbIDggMCBSIC9GaXQgXSAvTmV4dCAxNyAwIFIgL1BhcmVudCAxMyAwIFIgL1ByZXYgMTUgMCBSIC9UaXRsZSAoMiBUaGUgbnVtYmVycykKPj4KZW5kb2JqCjE3IDAgb2JqCjw8Ci9EZXN0IFsgOSAwIFIgL0ZpdCBdIC9OZXh0IDE4IDAgUiAvUGFyZW50IDEzIDAgUiAvUHJldiAxNiAwIFIgL1RpdGxlICgzIE91ciBhZHZpY2UpCj4+CmVuZG9iagoxOCAwIG9iago8PAovRGVzdCBbIDEwIDAgUiAvRml0IF0gL1BhcmVudCAxMyAwIFIgL1ByZXYgMTcgMCBSIC9UaXRsZSAoUmVmZXJlbmNlcykKPj4KZW5kb2JqCjE5IDAgb2JqCjw8Ci9Db3VudCA2IC9LaWRzIFsgNSAwIFIgNiAwIFIgNyAwIFIgOCAwIFIgOSAwIFIgMTAgMCBSIF0gL1R5cGUgL1BhZ2VzCj4+CmVuZG9iagoyMCAwIG9iago8PAovRmlsdGVyIFsgL0FTQ0lJODVEZWNvZGUgL0ZsYXRlRGVjb2RlIF0gL0xlbmd0aCA0NTAKPj4Kc3RyZWFtCkdhdD0mYj4sci8mQTdgZmsjYDAlRm8iWFVVZio+OiEiJi0qQ19KME4xajNYciVLMVkpSlFASSw4Qj1bPVJHRS4mIlwvRFhzMzJLai48MGJkK0IkOG5AWmpELW4kLyUuaCo/P15BZ3QlLTMxOCkvRjVDOzRlLHVpbG4/K2F1Ym9kdCY4cywsWDxCPyUrX2BKTyUvX1c9I0NHJGA6K1lQKTsnPkpHbVpVT1NjNjZxUihqLmtAKSQhRCRTVm1iLltDb2knVlRSYmE+I2RtITxNTD1fIiNgOU5XQT5pQkkzVmJfUD5zTG4kPk1eWygkQyctI187aGU4Jic/VEpkSS9iJV4iYl8nWi1mQVwyNl5Za0YtVCFHOmhvLnFuc1shUTNOMl0+TDokTDdsMyErOT4kXj8yQCxcbyI4JEdnOmBIS2g3ZjEoJVhyKiU2YnFZc0ctXVpSPyo6PV9idDleYStEMGw9Ny82V1lEJUxkKmU+UUQyZlNEVFQ8czw6J0xYLydAMCZJLU4iKks9MF8sVztzRSUiN0w/b0I7R09EZk5zJUNkOkBgNkItR15CMV9KYmFOXyxqUy4qYClQcF0qLVVeI1R+PmVuZHN0cmVhbQplbmRvYmoKMjEgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggNDAxCj4+CnN0cmVhbQpHYXVhOzkyQzNwKGUrMnNNSmtNZFc6V0B0PkUnc1YtOlpKJm9gdVFDLEVRPmthbyRLaWBebS10IWZJWVpZXERHXi9nZ1hSZTFLSjVvKlhEWl9wb2IzOUwqTHIxVzJPQ15vXkBUJDMhKzsjUkVuXlBZKyFSRDVALCJxaicyV3MyOHAoUSY/aE87Qko/OyVwSWRHWzVHQUo/XCFTMUlIY3JmaCExZmNeSmZiUTU4SzE7PUk2XDNZQU4jLj8jSWlfJWFrQ1s7aFpXXjBudSIoOkE7cTowLVcubShXPmsmJCFPal0hWllPVCNQXV1rPyEzRWMhN2ZlLGUqXV43Lj5CODRFUGddclUsSSwtJVJDP1QqU2hYNF1CWE5ENkFDVmMxP1FrOEBBXTZtKjFRRTg0bGAxTCprTjM9YEZrVS4mTEdYT001YnRgMS1uT2IwOk9WS1Z1X0IrKXExNjoyZS1iNFYyMiEiTDZjZDY1dGI9QlQ/dSRkT00uMUE7TWI1QDBHUDQmSE1pJ2oobTZPJG4zWyF+PmVuZHN0cmVhbQplbmRvYmoKMjIgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggOTA1Cj4+CnN0cmVhbQpHYXQ9KGFfb2llJkFAcmtoVSpjV2BLXCJWUyJfPy5aaXBkRWtUUychW1JNI0dNSCEhZFk1YzQnSER0MFE0cDFxbzp1b2kpQWskMUxRXGJCOSVHXidUXWJfNS9uZSxEck4wJlAwUWI8KEgnOE4uLSdbb3BGYlwkR2FUQVVnL3BuTS1ocG9ISC9SaW5tcDwvUGM3NkRda1dXJVtZUGctTWRrOikxcT86ZVU4VkZaN0M2T2FkWG5JZHFRQ0NiY1o6YVklVUUwbzpeW0RzdCI3bDZAQUI1PiwnRDNWXElrQjFZYTVEI21qbTJVcS8mZ1UvbFw4WyM1M0B0Lj8rP09baWozZGVTM24tUjpgLjc1X1hRUUBZa046Z2xGJWEoQ1RwS2NCLT10cDgkJj9maWM8YltPay5RbiZfJSg2by5QUmckSmVzPUolVjVDSy9PVVxdaU4ialc3IjhGVGthImoyJE8tSUwybnM2KjtnNXE3Qls4YmtHJjhqI19yITxzYlAlcVheMWR1cSFQTXFRY0FMPWVIakZ1QTg9I0VkW3BNLkRKTTU1bXQ/KG8+SkFQSy9YUks1NUVOTTghRzcvRS8rWS1oSUkrYiRhSzFAKFBCYFUqLExxL2o3ZCxuQzUkbGZmcUAnPjYhRk1yKCI8QHFmLVc3MFBNUFBvc19DU1JgXC49Qls4akZEcXBGMFE9R0xSYkMtZUxNVkxnZSFnUTtEXUEyMmxmU0UzTGskY1xoRl5hZmFZcFVgR1M6PzpeIzhaQVhvKTIsYHRvS2lGdXRDMVdtOlw0JUpWblY2b2wsJUdOZm5BKnRDTmVoMlxJLHBIaDsiSFZdZzRcLDlkOUdlanRrXyxVV0tRSEpdY205MFc/OSIhZygzWEAtbmdHMCFLUFJDXipHZzJBZTBdaV9JJUs1N29XKz1xTEFjLlRzMTwtYjghXXItLlRMTEYpRF00TyxuZmpRMWppcj5kYCtTJW9SPlxzLmFbOEs7XHNqLj8vdT50SUheJXVCWW5hRklTTHRLLUciTFdTLjNRJWMkN3BEa2VBZUwnPyshLnRVTmBEKVlvbmRwU1cvSUdFPm9UPkhpb3JIQy9uXUUyQT9LZz5JLnFQa3RlKE5mb0lAITtXMiJYXj5iOiozQGIkSykoLjsuNlFFOycuLHBhXEs5c20oTTkpUE1OKzIySFphMFlxcjw5Ji5YNSF+PmVuZHN0cmVhbQplbmRvYmoKMjMgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggOTgwCj4+CnN0cmVhbQpHYXQ9Kj8jUTJkJ1JlPDJcPCNIRjBvWXFwZ1kvY25WRmF1cnJkW0ErNVNcNlFfa1FNTG4oSjZtOWsuJ3FCbkxPZmdpTGZMRiJbWV9yIi9JKlsvZFpeSShDW2ordDImLmlaTyFII0NKKj4wKzJmMkFlQVEuJUolMFFuSGxpP1JOJDpSXmg4SzNRVTlBN1chSytvTFBldE1rUiw1WSo0aGhMRWlENWZxJGNAVCpXPygoWTlfTz9dLXM/dENDTj4lQ0dpSWNjXiVjRjk+Mi1mOnBucStrUmpxYVdhWCNYWEsrPWJoSSshI0pRTiJlPD1MU2BQPEc2NWdmZl4+LjIzJDtGMSxobExHQFxlXjZXNlxlRTZRL0IvNWlzUCRLW1UlMio7ImU4Jj86Q1c3MjcyZkxfI0k8Y1pOU1ByOT1pX19VI2A1cDpKM2M9STVVRDM4aS1abyVON1YwSFoqVVckTUc+NVAsOkV1ayE0bj1JaF0zXyRVN140MztAWV43bjRzR3QrblNUa0E9I2tzayQ/QnA4R1dlInJBZTldRyV1cy4nOi06WFVARFg4J0doVHUlMnQ9alshSW5qYEZWJmc9MzZrMkNtRC82PypmaDBEJy04R1UlT1NiVWw/KlorL3RzQF9ZNjJoNU01Mi5PKmVjX0tFQTY+dG5WZFJqTWgoWnQuWVQtLXJZZjdMSldWXSQ4KjwrYkBOXV9eQlZhVE5xNVUtcHMhTzZOO2shK1Voc3BfbCZMOE1LOz9FY0phKTs+Ql4wYnQhWCU4cTwzJkhPRjQ7Zlw0NksnRyo2RXJLLDRJO21oVkNjUEssRyZHXlcrKSY7OjMwK0hpYXQ0MVVkL10yMmJUKGw8XHBAPVAxM3Q7bEcrZ1ZUWTxJSzdNYU0qLFBaNVRCLXQ/YXE0O0wmLFIuRUEpXm0iRkM2L1s2PWlXRipba15iYlMwUkRZSSktbCZgdWQyWTRGT1I3NCYjV3QjKEJsZ2YvRTZCOi11V2xddGZSVmRJZzNtaSwhMGkmOT88QyUrLjVAPCsoSCVBTlFvXTI2RHU6SC5LZigkbEVkQWBoPCpUZUJnI0ApWVM8KzFOXk5gPklnUzxFV29SJC9TX18wK28+M0VTTWhASC1JJC5yNiZsb1VXWExgIT5SKDRvZ2MoXWdnJ04oN0NrcF1ZQHVBXnFaQCkiZSZjJz4yUChDSVBecFUkbDAlVmEkTkluMEI0MiI5WmtqbkdvaTFJayYmVHJWMV5xL2MyVlplImVbcz1fbUJCRkE6LFFYVEFOYEVLKEFlRyhaSWZYMCE6UFx+PmVuZHN0cmVhbQplbmRvYmoKMjQgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggNDYyCj4+CnN0cmVhbQpHYiFsWzV1Myt1J1NQclInbSRHdE85T0BkVUYkbj0pSXBXKz1RLVpoZEtPaDJDQih1LlByQDBbWyJtTSwtIV08XURoXURRSldQcl5tc0c7b0FAVDJhJi51Mk82a1VjZFNvQzBZNSJCKTdTNC9la0VLSSdoUF0tJTZvRTJFPm5RaUU7OXApT3AnZDNwMjwmRXUuaXRzR09KTGlqSWRmbSUkQT0jSVhRLVYrO0Jkc1RCYC5MSWpGbypEJ21HVmBTT1w2cGcmZ0crOTskLiwnPS1fMywvOEBQX1pqdWExWSNOQ1FCcm0uVC8+T24rVylMJ1hFaEpIOiMxJ1wwajxpT1UqVCxJSyFSYywmL0FbXGRZIXVhaC5daUliMykiNU5BanRHLCEiWlhjPGNdUydbXGckLVQnTCtuVj43Q0FbIW4pIWRkOUdDV1VcIipeIi1BbDk/ZVFfRHJdYS1VO0s0WGZbdXFpTS8+Iz1TMU0sRE4rKjAtLV05UTpUQGY7T1xoM186W0IqPUNiJ0sqVlYuQmhSU2sqcGM0c1YmOCdtVjVJOCo2dWE/Z2MvMU5TS19HW0k0RGxvMTooYT1jK0trJT8pWl0hMCJWbVxZSUwwfj5lbmRzdHJlYW0KZW5kb2JqCjI1IDAgb2JqCjw8Ci9GaWx0ZXIgWyAvQVNDSUk4NURlY29kZSAvRmxhdGVEZWNvZGUgXSAvTGVuZ3RoIDQ5Nwo+PgpzdHJlYW0KR2F0PWdkOyVEaSdTYylKJ2BZIWMqNylaRio0cEY8PTtkcmgyQU5oQF4vOkVcNnFdKT9QMjRLb1lOMkxVQHVydGYjX10hTFREZyZJQGI1O1dXczJaM0koXmsnIWA9VHUuIyMxTSVsJkFPZDpxXSlfKiI4WEghXVFMTFJYKlQkKnRNW14lP20hKzwkIy1PTWkzKkEwKUY5XFJyYWpAUVQ+PiI3YUA6KydlXTQ6XUtVVTgsaS1kb3VMTC1wN09kI01daFsyMm0kWzJATSw6QlAqa2ZcKjkiSWQ+WTNbIV1uK1VWMTokMUVgSz1CWylfTGV0Q0MlaStwPyI1U24xcEFzaXQxSGtQMEtiQ2RUS21dLi9oZXNEQiVUdFcwdFMxbz1NQTYuI1hZZm9WM2RnRSonWmc6TUVrVCdfZD9hNFlOJkUvZW4uLjI6Y1NfYTYoL1xtU0VXbj9MMV1VcE0taEE9MDI4UCgiPCFuRCdTZSVlQjBXIS0qNElxJ3VsREQnSF1bJkFPJkZHTUo1Q1ZTOUlgbTZLZDgpXigyQV4pM1MmOT5AZmotNFpQNGI6bkopNUlBc1xSXTtNcSFjMCEvb0VmRU5CbWYmJmFwXkhTXGk8QiwtTDlMKTwtN05PPTokNE9iZkxsRCQtTkhWU2F0KHItfj5lbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCAyNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwNjEgMDAwMDAgbiAKMDAwMDAwMDExMiAwMDAwMCBuIAowMDAwMDAwMjE5IDAwMDAwIG4gCjAwMDAwMDAzMzEgMDAwMDAgbiAKMDAwMDAwMDQ0MCAwMDAwMCBuIAowMDAwMDAwNjQ1IDAwMDAwIG4gCjAwMDAwMDA4NTAgMDAwMDAgbiAKMDAwMDAwMTA1NSAwMDAwMCBuIAowMDAwMDAxMjYwIDAwMDAwIG4gCjAwMDAwMDE0NjUgMDAwMDAgbiAKMDAwMDAwMTY3MSAwMDAwMCBuIAowMDAwMDAxNzU4IDAwMDAwIG4gCjAwMDAwMDIwMjggMDAwMDAgbiAKMDAwMDAwMjEwMiAwMDAwMCBuIAowMDAwMDAyMTk1IDAwMDAwIG4gCjAwMDAwMDIzMTIgMDAwMDAgbiAKMDAwMDAwMjQxOSAwMDAwMCBuIAowMDAwMDAyNTI1IDAwMDAwIG4gCjAwMDAwMDI2MTcgMDAwMDAgbiAKMDAwMDAwMjcwOCAwMDAwMCBuIAowMDAwMDAzMjQ5IDAwMDAwIG4gCjAwMDAwMDM3NDEgMDAwMDAgbiAKMDAwMDAwNDczNyAwMDAwMCBuIAowMDAwMDA1ODA4IDAwMDAwIG4gCjAwMDAwMDYzNjEgMDAwMDAgbiAKdHJhaWxlcgo8PAovSUQgCls8MDBiOTE2NTYyNWJmZGIzMmUzMWNhZjAzOGViMDM5ZDk+PDAwYjkxNjU2MjViZmRiMzJlMzFjYWYwMzhlYjAzOWQ5Pl0KJSBSZXBvcnRMYWIgZ2VuZXJhdGVkIFBERiBkb2N1bWVudCAtLSBkaWdlc3QgKG9wZW5zb3VyY2UpCgovSW5mbyAxMiAwIFIKL1Jvb3QgMTEgMCBSCi9TaXplIDI2Cj4+CnN0YXJ0eHJlZgo2OTQ5CiUlRU9GCg==";
+
     @Rule
     public GrantPermissionRule notifications = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS);
 
+    /** Set while the screen is off: no activity is "resumed" then, but the app is still there. */
+    private MainActivity pinned;
+
     private MainActivity current() {
+        if (pinned != null) return pinned;
         final MainActivity[] out = new MainActivity[1];
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Collection<Activity> resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED);
@@ -117,6 +124,38 @@ public class AppFlowTest {
             out[0] = in == null || in.isVisible(android.view.WindowInsets.Type.statusBars());
         });
         return out[0];
+    }
+
+    /** Runs a command as the tablet's shell (as `adb shell` would) and returns what it printed. */
+    private static String shell(String cmd) throws Exception {
+        android.os.ParcelFileDescriptor pfd = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(cmd);
+        try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        }
+    }
+
+    /** The notification with the play, pause and skip buttons, or null. */
+    private android.service.notification.StatusBarNotification mediaNote() {
+        android.app.NotificationManager nm = (android.app.NotificationManager) current().getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+        for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) if (n.getId() == 42) return n;
+        return null;
+    }
+
+    /** Presses a button of that notification, as a tap on the lock screen or in the notification shade does. */
+    private void pressMedia(String label) throws Exception {
+        android.service.notification.StatusBarNotification n = mediaNote();
+        assertNotNull("the media notification is showing", n);
+        for (android.app.Notification.Action a : n.getNotification().actions) {
+            if (label.contentEquals(a.title)) {
+                a.actionIntent.send();
+                return;
+            }
+        }
+        fail("No button “" + label + "” on the media notification");
     }
 
     private static String quote(String s) {
@@ -553,6 +592,177 @@ public class AppFlowTest {
             click(".look [data-view='pages']");
             waitFor("the pages again", "document.querySelector('.pv-page.drawn canvas')&&!document.documentElement.dataset.paper", 30_000);
             assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
+        }
+    }
+
+    @Test
+    public void f_listening_partsLeftOut_controlsOutsideTheApp_screenOff_andSleepTimer() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            addPdf(PDF3_BASE64, "report.pdf");
+            String card = "[].filter.call(document.querySelectorAll('.card'),function(c){return /Liquidity Report/.test(c.textContent)})[0]";
+            waitFor("the report", card, 60_000);
+            // Its audio is prepared by itself (a voice was chosen in the first test).
+            String ready = waitFor("the report's audio", "/Audio ready/.test(" + card + ".querySelector('.prep').textContent) && " + card + ".querySelector('.prep').textContent", 600_000);
+            PrepCore core = Prep.get(current()).core;
+            PrepCore.Status job = null;
+            for (PrepCore.Status s : core.statuses()) if (s.title.contains("Liquidity")) job = s;
+            assertNotNull("the report has a job", job);
+            assertEquals("done", job.state);
+            final String doc = job.doc;
+            final String voice = job.voice;
+            System.out.println("READALOUD report: " + ready + " | " + job.done + "/" + job.total);
+
+            // ---- open it as text: the parts the voice leaves out are grey ----
+            eval(card + ".querySelector('.card-title').click();return 1;");
+            waitFor("the document", "document.querySelector('.reader-text .s, .pv-page')", 60_000);
+            eval("if(!document.querySelector('.reader-text')){var b=document.querySelector('.topbar [aria-label=\"Switch to text view\"]');if(b)b.click();}return 1;");
+            String grey = waitFor("the left-out parts in grey", "(function(){var q=document.querySelectorAll('.reader-text p.quiet');"
+                + "return q.length>=8?('grey paragraphs:'+q.length+' | '+[].map.call(q,function(x){return x.textContent.slice(0,14)}).join(' / ')):null})()", 30_000);
+            System.out.println("READALOUD left out: " + grey);
+            assertTrue(grey, grey.contains("Contents") && grey.contains("Table 1") && grey.contains("References") && grey.contains("1 This is the"));
+            String find = "(function(t){var e=document.querySelectorAll('.reader-text .s'),at=-1;for(var i=0;i<e.length;i++)if(e[i].textContent.indexOf(t)>=0)at=Number(e[i].dataset.s);return at})";
+            int cite = (int) num(find + "('lifeblood')");
+            int plain = (int) num(find + "('Each chapter can be read')");
+            int foot = (int) num(find + "('first footnote')");
+            int chapter1 = (int) num(find + "('1 Why liquidity matters')");
+            assertTrue("sentences found: " + cite + " " + plain + " " + foot + " " + chapter1, cite > 0 && plain > 0 && foot > cite && chapter1 > plain && chapter1 < cite);
+
+            // What was stored: nothing for a footnote; the sentence with a citation is marked as said differently.
+            assertNull("no audio was made for a footnote", core.getClip(doc, voice, foot));
+            PrepCore.ClipResult plainClip = core.getClip(doc, voice, plain);
+            PrepCore.ClipResult citeClip = core.getClip(doc, voice, cite);
+            assertNotNull(plainClip);
+            assertNotNull(citeClip);
+            assertEquals("an ordinary sentence is stored as written", "", plainClip.key);
+            assertTrue("the sentence without its citation has its own mark: " + citeClip.key, citeClip.key.matches("[0-9a-f]{8}"));
+            long plainMade = plainClip.clip.file.lastModified();
+            long citeMade = citeClip.clip.file.lastModified();
+
+            // ---- play with the natural voice: the controls appear outside the app ----
+            click("[aria-label='Reading settings']");
+            waitFor("settings", "document.querySelector('.sheet input[name=engine][value=builtin]')", 10_000);
+            click(".sheet input[name=engine][value=builtin]");
+            click(".sheet [aria-label='Close']");
+            eval("var s=document.querySelector('.seek');s.value=0;s.dispatchEvent(new Event('input'));return 1;");
+            String playing = "document.querySelector('.play-btn').getAttribute('aria-label')==='Pause'";
+            String paused = "document.querySelector('.play-btn').getAttribute('aria-label')==='Play'";
+            String at = "Number(document.querySelector('.seek').value)";
+            click(".play-btn");
+            waitFor("playback to start", playing, 30_000);
+            long end = System.currentTimeMillis() + 15_000;
+            while ((!PlaybackService.isRunning() || mediaNote() == null) && System.currentTimeMillis() < end) Thread.sleep(250);
+            assertTrue("the playback service is running", PlaybackService.isRunning());
+            android.service.notification.StatusBarNotification note = mediaNote();
+            assertNotNull("the media notification is showing", note);
+            android.app.Notification nf = note.getNotification();
+            StringBuilder buttons = new StringBuilder();
+            for (android.app.Notification.Action a : nf.actions) buttons.append(a.title).append(" | ");
+            System.out.println("READALOUD media notification: " + nf.extras.getCharSequence(android.app.Notification.EXTRA_TITLE) + " — "
+                + nf.extras.getCharSequence(android.app.Notification.EXTRA_TEXT) + " — " + buttons);
+            assertEquals("Liquidity Report", String.valueOf(nf.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)));
+            assertEquals("Previous chapter | Back 30 seconds | Pause | Forward 30 seconds | Next chapter | ", buttons.toString());
+            assertNotNull("it is a media notification tied to the media session", nf.extras.getParcelable(android.app.Notification.EXTRA_MEDIA_SESSION));
+            for (String line : shell("dumpsys media_session").split("\n")) {
+                if (line.contains("readaloud") || line.contains("state=PlaybackState") || line.contains("Media button session")) System.out.println("READALOUD media session: " + line.trim());
+            }
+
+            try {
+                // ---- the buttons on the notification / lock screen ----
+                pressMedia("Pause");
+                waitFor("pause from the notification", paused, 15_000);
+                end = System.currentTimeMillis() + 10_000;
+                String third = "";
+                while (System.currentTimeMillis() < end && !"Play".equals(third)) {
+                    Thread.sleep(250);
+                    note = mediaNote();
+                    third = note == null ? "" : String.valueOf(note.getNotification().actions[2].title);
+                }
+                assertEquals("the notification offers Play while paused", "Play", third);
+                pressMedia("Play");
+                waitFor("play from the notification", playing, 15_000);
+                pressMedia("Next chapter");
+                String jumped = waitFor("the next chapter from the notification", "(function(){var i=" + at + ";return i>=" + chapter1 + "&&i<=" + (chapter1 + 4) + "?('at '+i+' '+document.querySelector('.player-status').textContent):null})()", 15_000);
+                System.out.println("READALOUD next chapter: " + jumped + " (chapter 1 starts at " + chapter1 + ")");
+
+                // ---- headphone buttons: pause, play, and "next" = 30 seconds on ----
+                shell("input keyevent 127");
+                waitFor("pause from a headphone button", paused, 15_000);
+                shell("input keyevent 126");
+                waitFor("play from a headphone button", playing, 15_000);
+                int before = (int) num(at);
+                shell("input keyevent 87");
+                String skipped = waitFor("30 seconds forward from a headphone button", "(function(){var i=" + at + ";return i>=" + (before + 3) + "?('from " + before + " to '+i):null})()", 15_000);
+                System.out.println("READALOUD headphone next: " + skipped);
+                waitFor("reading to carry on after the skip", playing, 15_000);
+
+                // ---- the screen goes off: reading carries on ----
+                pinned = current();
+                shell("input keyevent 223");
+                Thread.sleep(3000);
+                android.os.PowerManager pm = (android.os.PowerManager) pinned.getSystemService(android.content.Context.POWER_SERVICE);
+                boolean off = !pm.isInteractive();
+                int dark = (int) num(at);
+                String went = waitFor("reading to carry on with the screen off", "(function(){var i=" + at + ";return i>=" + (dark + 2) + "?('from " + dark + " to '+i):null})()", 120_000);
+                System.out.println("READALOUD screen off: " + off + "; read on " + went + "; still playing " + eval("return " + playing));
+                assertTrue("the screen was off", off);
+            } finally {
+                shell("input keyevent 224");
+                shell("wm dismiss-keyguard");
+                shell("input keyevent 82");
+                pinned = null;
+            }
+            end = System.currentTimeMillis() + 30_000;
+            while (current() == null && System.currentTimeMillis() < end) Thread.sleep(300);
+            assertNotNull("the app is on screen again", current());
+            if ("true".equals(eval("return " + playing))) click(".play-btn");
+            waitFor("paused", paused, 10_000);
+
+            // ---- citations are read after all: only the sentences that have one are made again ----
+            click("[aria-label='Reading settings']");
+            waitFor("the switches", "document.querySelector('.leave-out .switch[aria-label=\"Leave out citations in brackets\"]')", 10_000);
+            assertEquals("true", eval("return document.querySelector('.leave-out .switch[aria-label=\"Leave out citations in brackets\"]').checked"));
+            click(".leave-out .switch[aria-label='Leave out citations in brackets']");
+            String fixes = eval("return document.querySelector('.fixes') ? document.querySelector('.fixes').textContent.slice(0,60) : null");
+            assertTrue("the pronunciation list is in the settings: " + fixes, fixes != null && fixes.contains("Pronunciation"));
+            click(".sheet [aria-label='Close']");
+            eval("var s=document.querySelector('.seek');s.value=" + cite + ";s.dispatchEvent(new Event('input'));return 1;");
+            click(".play-btn");
+            waitFor("the sentence with its citation to be made again and read", at + " > " + cite, 240_000);
+            click(".play-btn");
+            PrepCore.ClipResult again = core.getClip(doc, voice, cite);
+            assertNotNull("the sentence was made again", again);
+            assertEquals("it is now stored as written", "", again.key);
+            assertTrue("its audio is new", again.clip.file.lastModified() > citeMade);
+            assertEquals("a sentence without a citation was not touched", plainMade, core.getClip(doc, voice, plain).clip.file.lastModified());
+            end = System.currentTimeMillis() + 240_000;
+            PrepCore.Status after = core.statusOf(doc);
+            while (!"done".equals(after.state) && System.currentTimeMillis() < end) {
+                Thread.sleep(1000);
+                after = core.statusOf(doc);
+            }
+            System.out.println("READALOUD after the change: job " + after.state + " " + after.done + "/" + after.total);
+            assertEquals("the other changed sentences were made again in the background", "done", after.state);
+            assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
+
+            // ---- the sleep timer ----
+            click(".icon-btn.sleep");
+            waitFor("the sleep timer choices", "document.querySelectorAll('.sleep-pop .chip').length===5", 10_000);
+            click(".sleep-pop [data-sleep='15']");
+            String timer = waitFor("the timer on its button", "(function(){var b=document.querySelector('.icon-btn.sleep');return /15m/.test(b.textContent)&&b.getAttribute('aria-pressed')==='true'?b.getAttribute('aria-label'):null})()", 10_000);
+            System.out.println("READALOUD sleep timer: " + timer);
+            waitFor("the choices to close", "!document.querySelector('.sleep-pop')", 10_000);
+            click(".icon-btn.sleep");
+            waitFor("the sleep timer choices", "document.querySelectorAll('.sleep-pop .chip').length===5", 10_000);
+            click(".sleep-pop [data-sleep='off']");
+            waitFor("the timer to be off", "document.querySelector('.icon-btn.sleep').getAttribute('aria-pressed')==='false'", 10_000);
+
+            // ---- leaving the document takes the controls away ----
+            click(".topbar [aria-label='Back to library']");
+            end = System.currentTimeMillis() + 20_000;
+            while ((PlaybackService.isRunning() || mediaNote() != null) && System.currentTimeMillis() < end) Thread.sleep(250);
+            assertFalse("the playback service has stopped", PlaybackService.isRunning());
+            assertNull("the media notification is gone", mediaNote());
         }
     }
 
