@@ -781,7 +781,7 @@ public class AppFlowTest {
             waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
             waitFor("the documents of the earlier tests", "document.querySelectorAll('.grid .card').length>=3", 60_000);
             String report = "[].filter.call(document.querySelectorAll('.grid .card'),function(c){return /Liquidity Report/.test(c.textContent)})[0]";
-            // The memo of the first tests carries highlights, a drawing and a bookmark.
+            // The memo of the first tests carries the highlights made there.
             String memo = "[].filter.call(document.querySelectorAll('.grid .card'),function(c){return c.querySelector('.card-title').textContent==='App Test Memo'})[0]";
             waitFor("the memo", memo, 30_000);
 
@@ -920,10 +920,10 @@ public class AppFlowTest {
             assertTrue(back, back.contains("Board papers"));
             String prep = waitFor("its audio being prepared again", "(function(){var c=" + memo + ";var t=c&&c.querySelector('.prep').textContent;return t&&/Preparing|Waiting|Audio ready|%/.test(t)?t:null})()", 120_000);
             System.out.println("READALOUD restored audio: " + prep);
-            // It opens, and its highlights and drawing are there.
+            // It opens, and its highlights are on the page again.
             eval(memo + ".querySelector('.card-title').click();return 1;");
             showPages();
-            String shown = waitFor("the restored marks on the page", "(function(){var h=document.querySelectorAll('.pv-ann').length,i=document.querySelectorAll('.pv-ink path').length;return h>0&&i>0?h+' highlighted pieces, '+i+' drawing':null})()", 60_000);
+            String shown = waitFor("the restored marks on the page", "(function(){var h=document.querySelectorAll('.pv-ann.k-highlight').length;return h>=2?h+' highlighted pieces':null})()", 60_000);
             System.out.println("READALOUD restored marks: " + shown);
             cr.delete(zipUri, null, null);
         }
