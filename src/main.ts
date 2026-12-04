@@ -1,6 +1,9 @@
 import './styles.css';
+import './fonts.css';
 import { requestPersistence } from './db';
-import { loadSettings } from './settings';
+import { applyLook, paperFor, type Look } from './look';
+import { setBarStyle } from './screen';
+import { loadSettings, onSettings } from './settings';
 import { isApp } from './platform';
 import { renderLibrary } from './ui/library';
 import { renderReader, type Dispose } from './ui/reader';
@@ -19,8 +22,28 @@ async function route() {
   else await renderLibrary(root);
 }
 
+// The background colour and reading font. A copy is kept where it can be read
+// at once, so the app does not flash white before the settings have loaded.
+let lookKey = '';
+function showLook(l: Look, first = false) {
+  const look: Look = { paper: l.paper, tintPages: l.tintPages, font: l.font, fontSize: l.fontSize, lineHeight: l.lineHeight, textWidth: l.textWidth };
+  const key = JSON.stringify(look);
+  if (key === lookKey) return;
+  lookKey = key;
+  applyLook(look);
+  if (!first) setBarStyle(paperFor(look.paper)?.dark ?? null);
+  try { localStorage.setItem('ra-look', key); } catch { /* private mode */ }
+}
+try {
+  const saved = localStorage.getItem('ra-look');
+  if (saved) showLook(JSON.parse(saved) as Look, true);
+} catch { /* start with the standard look */ }
+
 window.addEventListener('hashchange', route);
-loadSettings().then(() => {
+loadSettings().then((s) => {
+  lookKey = '';
+  showLook(s);
+  onSettings(showLook);
   route();
   // Resume preparing audio where it left off.
   import('./tts/preparer').then(({ preparer }) => preparer.init());

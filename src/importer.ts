@@ -1,5 +1,6 @@
 import { extractPdf, type ExtractProgress } from './extract';
 import { db, getDoc, getFile, saveNewDoc } from './db';
+import { settings } from './settings';
 import { GEOMETRY_VERSION, type DocMeta } from './types';
 
 async function sha256(buf: ArrayBuffer): Promise<string> {
@@ -41,6 +42,9 @@ export async function importPdf(
     ocrPages: res.ocrPages,
     charCount,
     cover: res.cover ?? undefined,
+    // New documents open as text with bionic reading, unless that was switched off
+    // (a document without any text always shows its pages).
+    ...(settings().bionicDefault ? { view: charCount > 0 ? 'text' as const : 'pages' as const, bionic: true } : { bionic: false }),
   };
   await saveNewDoc(meta, new Blob([data], { type: 'application/pdf' }), { id, pages: res.pages, geom: GEOMETRY_VERSION });
   return { kind: charCount === 0 ? 'empty' : 'added', meta };

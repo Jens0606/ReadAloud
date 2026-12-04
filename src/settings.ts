@@ -1,6 +1,7 @@
 import { HIGHLIGHT_COLORS, hexOf, INK_COLORS } from './colors';
 import { getSetting, setSetting } from './db';
 import { isApp } from './platform';
+import type { FontId, TextWidth } from './look';
 
 /** builtin = ReadAloud's own voices; device = browser speech (website);
  *  native = the tablet's speech engine (Android app). */
@@ -40,6 +41,21 @@ export interface Settings {
   fingerDraws: boolean;
   /** How often each tool's short explanation has been shown (it stops after a few times). */
   toolHints: Partial<Record<Tool, number>>;
+  /** Background colour while reading: 'auto' (follows the tablet), a paper name, or "#rrggbb". */
+  paper: string;
+  /** The background the reader mixed themselves (offered again next time). */
+  paperCustom: string | null;
+  /** Give the PDF pages the background colour too. */
+  tintPages: boolean;
+  /** Text view: font, size (1 = normal), line spacing and column width. */
+  font: FontId;
+  fontSize: number;
+  lineHeight: number;
+  textWidth: TextWidth;
+  /** New documents open as text with bionic reading (off: like the last document was shown, without bionic). */
+  bionicDefault: boolean;
+  /** How often the note about new documents opening as text has been shown. */
+  lookHints: number;
   /** How hard the tablet works when preparing audio in the background. */
   effort: Effort;
   /** Only prepare audio while the tablet is charging. */
@@ -81,6 +97,15 @@ const DEFAULTS: Settings = {
   toolPos: null,
   fingerDraws: false,
   toolHints: {},
+  paper: 'auto',
+  paperCustom: null,
+  tintPages: true,
+  font: 'standard',
+  fontSize: 1,
+  lineHeight: 1.7,
+  textWidth: 'medium',
+  bionicDefault: true,
+  lookHints: 0,
   effort: 'balanced',
   prepOnlyCharging: false,
 };

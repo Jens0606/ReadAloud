@@ -1,5 +1,6 @@
 // Reflowed text view: the document as clean paragraphs.
 import { colorKey, hexOf, shownColor } from '../colors';
+import { bionicPieces, inkOnDark } from '../look';
 import type { TextModel } from '../textmodel';
 import { isTextMark, kindOf, type Annotation, type MarkKind, type TextRange } from '../types';
 import { h } from './dom';
@@ -20,16 +21,36 @@ function markName(kind: MarkKind, color: string): string {
       sheet = document.createElement('style');
       document.head.append(sheet);
     }
-    const c = shownColor(kind, color);
-    const style = kind === 'underline'
+    const style = (c: string) => kind === 'underline'
       ? `text-decoration-line:underline;text-decoration-color:${c};text-decoration-thickness:0.11em;text-underline-offset:0.18em`
       : kind === 'strike'
         ? `text-decoration-line:line-through;text-decoration-color:${c};text-decoration-thickness:0.11em`
         : `background-color:${c};color:#1d1d1f`;
+    const c = shownColor(kind, color);
     // The second name is the same look for a mark that is still being drawn.
-    sheet.append(`::highlight(${name}),::highlight(p-${name}){${style}}\n`);
+    sheet.append(`::highlight(${name}),::highlight(p-${name}){${style(c)}}\n`);
+    // Dark lines would vanish on a dark background: there they are drawn lighter.
+    const onDark = kind === 'highlight' ? c : inkOnDark(c);
+    if (onDark !== c) {
+      sheet.append(`:root[data-dark] ::highlight(${name}),:root[data-dark] ::highlight(p-${name}){${style(onDark)}}\n`);
+      sheet.append(`@media (prefers-color-scheme:dark){:root:not([data-paper]) ::highlight(${name}),:root:not([data-paper]) ::highlight(p-${name}){${style(onDark)}}}\n`);
+    }
   }
   return name;
+}
+
+interface Section {
+  page: number;
+  el: HTMLElement;
+  marker: HTMLElement;
+  first: number;
+  last: number;
+  firstPara: number;
+  lastPara: number;
+  /** close enough to the screen to be worth preparing */
+  near: boolean;
+  /** shown with bold word starts right now */
+  bionic: boolean;
 }
 
 export class TextView implements DocView {
@@ -38,10 +59,13 @@ export class TextView implements DocView {
   private sentenceEls: HTMLElement[] = [];
   private paraEls: HTMLElement[] = [];
   private active: HTMLElement | null = null;
-  /** One entry per page that has text: its element and its first and last sentence. */
-  private sections: { page: number; el: HTMLElement; marker: HTMLElement; first: number; last: number }[] = [];
+  /** One entry per page that has text: its element, and its first and last sentence and paragraph. */
+  private sections: Section[] = [];
+  private bionic = false;
+  private io: IntersectionObserver | null = null;
+  private retry: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(model: TextModel) {
+  constructor(private model: TextModel, bionic = false) {
     const article = h('article', { class: 'reader-text', lang: 'en' });
     const { paras, sentences } = model;
     const frag = document.createDocumentFragment();
@@ -53,10 +77,14 @@ export class TextView implements DocView {
         section = h('section', { class: 'page', 'data-page': p.page }, marker);
         pages.set(p.page, section);
         frag.append(section);
-        this.sections.push({ page: p.page, el: section, marker, first: p.firstSentence, last: p.firstSentence - 1 });
+        this.sections.push({
+          page: p.page, el: section, marker, first: p.firstSentence, last: p.firstSentence - 1,
+          firstPara: p.index, lastPara: p.index, near: false, bionic: false,
+        });
       }
       const sec = this.sections[this.sections.length - 1];
       sec.last = Math.max(sec.last, p.firstSentence + p.sentenceCount - 1);
+      sec.lastPara = p.index;
       const pe = h('p', { 'data-p': p.index, 'data-o': 0 });
       let cursor = 0;
       for (let k = 0; k < p.sentenceCount; k++) {
@@ -74,6 +102,131 @@ export class TextView implements DocView {
     if (paras.length === 0) frag.append(h('p', { class: 'muted' }, 'No readable text was found in this PDF.'));
     article.append(frag);
     this.el = article;
+    this.bionic = bionic;
+
+    // Bionic reading is applied to the pages near the screen only, as they come
+    // close: a long book stays light, and turning it on or off is instant.
+    if (typeof IntersectionObserver !== 'undefined') {
+      const bySection = new Map(this.sections.map((s) => [s.el as Element, s]));
+      this.io = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          const sec = bySection.get(e.target);
+          if (sec) sec.near = e.isIntersecting;
+        }
+        this.applyNear();
+      }, { rootMargin: '150% 0px 150% 0px' });
+      for (const sec of this.sections) this.io.observe(sec.el);
+    }
+  }
+
+  get bionicOn(): boolean {
+    return this.bionic;
+  }
+
+  /** The first pages are ready before anything is shown, so the text does not change under the reader's eyes. */
+  mounted() {
+    if (!this.bionic) return;
+    for (const sec of this.sections.slice(0, 2)) if (!sec.bionic) this.convert(sec, true);
+  }
+
+  /** Turns bionic reading (bold word starts) on or off. */
+  setBionic(on: boolean) {
+    if (on === this.bionic) return;
+    this.bionic = on;
+    const changed: Section[] = [];
+    for (const sec of this.sections) {
+      if (sec.bionic !== (on && sec.near)) {
+        this.convert(sec, on && sec.near);
+        changed.push(sec);
+      }
+    }
+    this.repaint(changed);
+  }
+
+  /** Rewrites the sentences of one page with or without bold word starts. The text itself stays the same. */
+  private convert(sec: Section, on: boolean) {
+    const { sentences } = this.model;
+    for (let i = sec.first; i <= sec.last; i++) {
+      const el = this.sentenceEls[i];
+      if (!el) continue;
+      const text = sentences[i].text;
+      if (!on) {
+        el.textContent = text;
+        continue;
+      }
+      const frag = document.createDocumentFragment();
+      for (const [piece, bold] of bionicPieces(text)) {
+        if (bold) {
+          const b = document.createElement('b');
+          b.textContent = piece;
+          frag.append(b);
+        } else frag.append(piece);
+      }
+      el.replaceChildren(frag);
+    }
+    sec.bionic = on;
+  }
+
+  /** Brings the pages near the screen in line with the bionic setting. */
+  private applyNear() {
+    if (!this.bionic) return;
+    const sel = window.getSelection();
+    const selecting = !!sel && !sel.isCollapsed && sel.rangeCount > 0;
+    const changed: Section[] = [];
+    let waiting = false;
+    for (const sec of this.sections) {
+      if (!sec.near || sec.bionic) continue;
+      // Never rewrite text the reader is selecting right now: try again a little later.
+      if (selecting && sel!.containsNode(sec.el, true)) {
+        waiting = true;
+        continue;
+      }
+      this.convert(sec, true);
+      changed.push(sec);
+    }
+    this.repaint(changed);
+    if (waiting && !this.retry) {
+      this.retry = setTimeout(() => {
+        this.retry = null;
+        this.applyNear();
+      }, 1500);
+    }
+  }
+
+  /** Makes sure the page holding a sentence (and its neighbours) is ready before scrolling to it. */
+  private prepare(sentence: number) {
+    if (!this.bionic) return;
+    const secs = this.sections;
+    let lo = 0;
+    let hi = secs.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (secs[mid].last < sentence) lo = mid + 1;
+      else hi = mid;
+    }
+    const changed: Section[] = [];
+    for (const sec of [secs[lo - 1], secs[lo], secs[lo + 1]]) {
+      if (sec && !sec.bionic) {
+        this.convert(sec, true);
+        changed.push(sec);
+      }
+    }
+    this.repaint(changed);
+  }
+
+  /** Rewriting text drops the marks painted on it: paint them again. */
+  private repaint(changed: Section[]) {
+    if (changed.length === 0) return;
+    const inChanged = (p: number) => changed.some((s) => p >= s.firstPara && p <= s.lastPara);
+    if (this.annList.some((a) => a.ranges.some((r) => inChanged(r.p)))) this.setAnnotations(this.annList);
+    if (this.findHits?.some((r) => inChanged(r.p))) {
+      const hits = this.findHits;
+      this.findHits = null;
+      this.setSearch(hits, this.findCurrent);
+    }
+    if (this.preview?.ranges.some((r) => inChanged(r.p))) this.setPreview(this.preview);
+    const w = this.word;
+    if (w && changed.some((s) => w.i >= s.first && w.i <= s.last)) this.setActiveWord(w.i, w.start, w.end);
   }
 
   setActiveSentence(i: number | null) {
@@ -85,14 +238,18 @@ export class TextView implements DocView {
     this.clearWord();
   }
 
+  private word: { i: number; start: number; end: number } | null = null;
+
   setActiveWord(i: number, start: number, end: number) {
     const el = this.sentenceEls[i];
     if (!el) return;
+    this.word = { i, start, end };
     const r = rangeForOffsets(el, start, end);
     paintHighlight('tts-word', r ? [r] : [], 5);
   }
 
   clearWord() {
+    this.word = null;
     paintHighlight('tts-word', []);
   }
 
@@ -102,12 +259,16 @@ export class TextView implements DocView {
 
   scrollToSentence(i: number, behavior: ScrollBehavior) {
     const el = this.sentenceEls[i];
-    if (el) this.scrollToRect(el.getBoundingClientRect(), behavior);
+    if (!el) return;
+    this.prepare(i);
+    this.scrollToRect(el.getBoundingClientRect(), behavior);
   }
 
   scrollToRange(r: TextRange, behavior: ScrollBehavior) {
     const pe = this.paraEls[r.p];
     if (!pe) return;
+    const para = this.model.paras[r.p];
+    if (para) this.prepare(para.firstSentence);
     const range = rangeForOffsets(pe, r.s, r.e);
     this.scrollToRect(range?.getBoundingClientRect() ?? pe.getBoundingClientRect(), behavior);
   }
@@ -130,8 +291,11 @@ export class TextView implements DocView {
     return out;
   }
 
+  private annList: Annotation[] = [];
+
   /** Drawings and sticky notes belong to the real pages and are not shown here. */
   setAnnotations(list: Annotation[]) {
+    this.annList = list;
     const groups = new Map<string, Range[]>();
     const noted: Range[] = [];
     for (const a of list) {
@@ -148,7 +312,10 @@ export class TextView implements DocView {
     paintHighlight('hl-note', noted, 2);
   }
 
+  private preview: MarkPreview | null = null;
+
   setPreview(p: MarkPreview | null) {
+    this.preview = p;
     if (this.previewName) paintHighlight(this.previewName, []);
     this.previewName = null;
     if (!p) return;
@@ -162,13 +329,17 @@ export class TextView implements DocView {
 
   scrollToPage(page: number, _y: number | null, behavior: ScrollBehavior) {
     const section = this.el.querySelector(`section[data-page="${page}"]`);
+    const sec = this.sections.find((s) => s.page === page);
+    if (sec) this.prepare(sec.first);
     if (section) window.scrollTo({ top: Math.max(0, window.scrollY + section.getBoundingClientRect().top - 84), behavior });
   }
 
   private findHits: TextRange[] | null = null;
   private findRanges: (Range | null)[] = [];
+  private findCurrent = -1;
 
   setSearch(hits: TextRange[], current: number) {
+    this.findCurrent = current;
     if (hits !== this.findHits) {
       this.findHits = hits;
       this.findRanges = hits.map((r) => this.rangesOf([r])[0] ?? null);
@@ -216,6 +387,8 @@ export class TextView implements DocView {
   }
 
   destroy() {
+    this.io?.disconnect();
+    if (this.retry) clearTimeout(this.retry);
     this.clearWord();
     this.setPreview(null);
     for (const name of this.painted) paintHighlight(name, []);

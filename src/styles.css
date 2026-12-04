@@ -8,27 +8,45 @@
   --accent-text: #ffffff;
   --accent-soft: #dce9f5;
   --danger: #b3261e;
+  --hl-sentence: #dde7f3;
+  --hl-word: #9fc0e6;
+  --hl-word-text: #10202f;
   --shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 4px 14px rgb(0 0 0 / 0.05);
   --tap: 48px;
   --radius: 14px;
   color-scheme: light;
 }
+/* No background chosen ("Auto"): follow the tablet's light or dark mode. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='sepia']) {
+  :root:not([data-paper]) {
     --bg: #141416; --surface: #1e1e21; --text: #ececee; --muted: #a0a0a8; --border: #33333a;
     --accent: #7fb3e6; --accent-text: #0d1b29; --accent-soft: #23374b; --danger: #ff8a80;
+    --hl-sentence: #26384d; --hl-word: #4d7fb5; --hl-word-text: #fff;
     color-scheme: dark;
   }
 }
-:root[data-theme='dark'] {
-  --bg: #141416; --surface: #1e1e21; --text: #ececee; --muted: #a0a0a8; --border: #33333a;
-  --accent: #7fb3e6; --accent-text: #0d1b29; --accent-soft: #23374b; --danger: #ff8a80;
+/* A chosen background ("paper"): the app sets --bg, --text and --accent, and
+   every other colour is worked out from those, so any background works. */
+:root[data-paper] {
+  --surface: color-mix(in srgb, var(--bg) 78%, #fff);
+  --muted: color-mix(in srgb, var(--text) 66%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 16%, var(--bg));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  --hl-sentence: color-mix(in srgb, var(--accent) 17%, var(--bg));
+  --hl-word: color-mix(in srgb, var(--accent) 42%, var(--bg));
+  --hl-word-text: var(--text);
+  color-scheme: light;
+}
+:root[data-paper][data-dark] {
+  --surface: color-mix(in srgb, var(--bg) 90%, #fff);
+  --danger: #ff8a80;
   color-scheme: dark;
 }
-:root[data-theme='sepia'] {
-  --bg: #f4ecd8; --surface: #fbf5e6; --text: #4a3b2a; --muted: #7c6a55; --border: #e3d5b8;
-  --accent: #8a5a2b; --accent-text: #fff; --accent-soft: #eadcbc;
+/* A faint grain, like the screen of an e-reader. */
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.33  0 0 0 0 0.27  0.34 0 0 0 -0.04'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+:root[data-grain] body { background-image: var(--grain); }
 
 * { box-sizing: border-box; }
 html, body {
@@ -52,14 +70,14 @@ a { color: var(--accent); }
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; gap: 12px;
   min-height: 72px;
-  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  padding: max(10px, calc(env(safe-area-inset-top) + 6px)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.5rem; color: var(--accent); }
 .brand .icon { width: 32px; height: 32px; }
-.doc-title { margin: 0; font-size: 1.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-title { margin: 0; min-width: 0; font-size: 1.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spacer { flex: 1; }
 
 .btn {
@@ -118,7 +136,12 @@ a { color: var(--accent); }
 
 /* Reader */
 .reader { padding: 24px max(20px, env(safe-area-inset-right)) 120px max(20px, env(safe-area-inset-left)); }
-.reader-text { max-width: 46em; margin: 0 auto; line-height: 1.7; font-size: 1.15rem; overflow-wrap: anywhere; }
+.reader-text {
+  max-width: var(--read-width, 46em); margin: 0 auto; overflow-wrap: anywhere;
+  font-family: var(--read-font, inherit); font-size: calc(1.15rem * var(--read-size, 1)); line-height: var(--read-line, 1.7);
+}
+/* Bionic reading: the start of each word is bold. */
+.reader-text b { font-weight: 700; }
 .page { margin-bottom: 32px; }
 .page-marker { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid var(--border); padding-bottom: 4px; margin-bottom: 12px; }
 .muted { color: var(--muted); }
@@ -148,12 +171,6 @@ a { color: var(--accent); }
   box-shadow: 0 0 0 3px var(--hl-sentence);
 }
 ::highlight(tts-word) { background-color: var(--hl-word); color: var(--hl-word-text); }
-:root { --hl-sentence: #dde7f3; --hl-word: #9fc0e6; --hl-word-text: #10202f; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='sepia']) { --hl-sentence: #26384d; --hl-word: #4d7fb5; --hl-word-text: #fff; }
-}
-:root[data-theme='dark'] { --hl-sentence: #26384d; --hl-word: #4d7fb5; --hl-word-text: #fff; }
-:root[data-theme='sepia'] { --hl-sentence: #e6dcc6; --hl-word: #c9b48a; }
 .reader { padding-bottom: 200px; }
 
 .read-here {
@@ -337,28 +354,17 @@ body:has(.player) #toasts { bottom: 150px; }
 
 /* ---------- Notes panel ---------- */
 :root { --notes-w: 380px; }
-.notes {
-  position: fixed; z-index: 14; top: 72px; right: 0; bottom: var(--player-h, 120px); width: min(var(--notes-w), 94vw);
+/* Notes, "Go to" and "Reading comfort" share one place (only one is open at a time). */
+.notes, .nav, .look {
+  position: fixed; z-index: 14; top: var(--top-h, 72px); right: 0; bottom: var(--player-h, 120px); width: min(var(--notes-w), 94vw);
   display: none; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border);
   box-shadow: -6px 0 24px rgb(0 0 0 / 0.12);
 }
-.notes-open .notes { display: flex; }
+.notes-open .notes, .nav-open .nav, .look-open .look { display: flex; }
 @media (min-width: 1100px) {
-  .notes { box-shadow: none; }
-  .notes-open .reader { margin-right: var(--notes-w); }
-  .notes-open .pv-zoom { right: calc(var(--notes-w) + 16px); }
-}
-/* The "Go to" panel takes the same place (only one of the two is open at a time). */
-.nav {
-  position: fixed; z-index: 14; top: 72px; right: 0; bottom: var(--player-h, 120px); width: min(var(--notes-w), 94vw);
-  display: none; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border);
-  box-shadow: -6px 0 24px rgb(0 0 0 / 0.12);
-}
-.nav-open .nav { display: flex; }
-@media (min-width: 1100px) {
-  .nav { box-shadow: none; }
-  .nav-open .reader { margin-right: var(--notes-w); }
-  .nav-open .pv-zoom { right: calc(var(--notes-w) + 16px); }
+  .notes, .nav, .look { box-shadow: none; }
+  .notes-open .reader, .nav-open .reader, .look-open .reader { margin-right: var(--notes-w); }
+  .notes-open .pv-zoom, .nav-open .pv-zoom, .look-open .pv-zoom { right: calc(var(--notes-w) + 16px); }
 }
 .notes-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 20px; border-bottom: 1px solid var(--border); }
 .notes-head h2 { margin: 0; font-size: 1.15rem; }
@@ -480,7 +486,7 @@ body:has(.player) #toasts { bottom: 150px; }
 
 /* Search box under the top bar */
 .find {
-  position: fixed; z-index: 13; top: 80px; right: 16px; width: min(560px, calc(100vw - 32px));
+  position: fixed; z-index: 13; top: calc(var(--top-h, 72px) + 8px); right: 16px; width: min(560px, calc(100vw - 32px));
   display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 14px; border-radius: 999px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
 }
@@ -492,7 +498,7 @@ body:has(.player) #toasts { bottom: 150px; }
 .find .icon-btn { width: 44px; height: 44px; }
 .find .icon-btn:disabled { opacity: 0.35; cursor: default; }
 @media (min-width: 1100px) {
-  .notes-open .find, .nav-open .find { right: calc(var(--notes-w) + 16px); }
+  .notes-open .find, .nav-open .find, .look-open .find { right: calc(var(--notes-w) + 16px); }
 }
 ::highlight(find) { background-color: #ffd98a; color: #1d1d1f; }
 ::highlight(find-cur) { background-color: #ff9f1a; color: #1d1d1f; }
@@ -513,3 +519,84 @@ body:has(.player) #toasts { bottom: 150px; }
 .toast.with-action { display: flex; align-items: center; gap: 14px; padding-right: 8px; pointer-events: auto; }
 .toast-btn { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--bg) 24%, transparent); color: inherit; font-weight: 700; cursor: pointer; }
 @media (max-width: 700px) { .topbar { gap: 2px; } }
+
+/* ---------- Backgrounds on the real PDF pages ---------- */
+/* Light papers: a sheet of the paper colour is multiplied over the page, so
+   white becomes the paper colour and the print stays dark. */
+:root[data-tint] .pv-page { background: var(--page-tint); }
+:root[data-tint] .pv-hl { background-color: var(--page-tint); }
+:root[data-tint][data-grain] .pv-hl { background-image: var(--grain); }
+:root[data-tint] .pv-tts-s { background: var(--hl-sentence); }
+:root[data-tint] .pv-tts-w { background: var(--hl-word); }
+:root[data-tint] .pv-tts-u { background: var(--accent); }
+/* Dark papers: the page is turned into light print on dark (pictures keep
+   their colours as well as can be), and the paper colour is added on top. */
+:root[data-tint][data-dark] .pv-page.light canvas { filter: invert(1) hue-rotate(180deg) brightness(0.88); }
+:root[data-tint][data-dark] .pv-hl { mix-blend-mode: screen; }
+:root[data-tint][data-dark] .pv-hl > .pv-ann { opacity: 0.4; }
+:root[data-tint][data-dark] .pv-hl > .pv-ann.preview { opacity: 0.32; }
+:root[data-tint][data-dark] .pv-page.light .pv-marks { filter: invert(1) hue-rotate(180deg); }
+/* A page that is dark by itself keeps its own colours. */
+:root[data-tint][data-dark] .pv-page:not(.light) .pv-hl { background-color: transparent; }
+:root[data-tint][data-dark] .pv-note { background: #7fb3e6; }
+:root[data-tint][data-dark] .pv-find { background: #6a5410; }
+:root[data-tint][data-dark] .pv-find.cur { background: #a86200; box-shadow: 0 0 0 2px #ffb347; }
+:root[data-tint][data-dark] .pv-page:not(.drawn)::after { color: #7c7c84; }
+
+/* ---------- Reading comfort panel ---------- */
+.look-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 28px; }
+.look-body section { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.look-body section:last-child { border-bottom: 0; }
+.look-body h3 { margin: 0 0 10px; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.look-papers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px 4px; }
+.look-paper { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; font-size: 0.72rem; color: var(--muted); cursor: pointer; touch-action: manipulation; }
+.look-paper i {
+  position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
+  background: var(--c); color: var(--t); font-style: normal; font-weight: 700; font-size: 1rem;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
+}
+.look-paper[aria-pressed='true'] { color: var(--text); font-weight: 600; }
+.look-paper[aria-pressed='true'] i { box-shadow: 0 0 0 2px var(--surface), 0 0 0 5px var(--accent); }
+.look-paper.auto i { background: linear-gradient(135deg, #f7f7f5 50%, #1e1e21 50%); }
+.look-paper.mine i { background: var(--c, conic-gradient(#f66, #fd6, #6d6, #6dd, #66f, #d6d, #f66)); }
+.look-paper .icon { width: 20px; height: 20px; }
+.look-color { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.look-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.look-row > span:first-child { flex: none; width: 5.4em; font-size: 0.92rem; color: var(--muted); }
+.look-seg { flex: 1; display: flex; gap: 6px; min-width: 0; }
+.look-seg .chip { flex: 1; min-width: 0; padding: 0 6px; font-size: 0.9rem; }
+.look-seg .chip:disabled { opacity: 0.45; cursor: default; }
+.look-fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.look-fonts .chip { min-width: 0; padding: 0 8px; font-size: 0.95rem; font-weight: 500; white-space: nowrap; overflow: hidden; }
+.look-fonts .chip[data-font='dyslexic'] { font-size: 0.8rem; }
+.look-toggle { margin-top: 6px; }
+.look-size { flex: 1; display: flex; align-items: center; gap: 6px; }
+.look-size .chip { min-width: 56px; font-size: 1rem; }
+.look-size output { flex: 1; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.look-toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; cursor: pointer; }
+.look-toggle span { display: flex; flex-direction: column; gap: 2px; }
+.look-toggle small { color: var(--muted); font-size: 0.82rem; line-height: 1.35; }
+.look-note { margin: 0 0 6px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 0.86rem; line-height: 1.4; }
+.look-full { width: 100%; border-radius: 12px; }
+.icon-btn.aa { font-weight: 700; font-size: 1.12rem; letter-spacing: -0.02em; }
+.icon-btn.aa small { font-size: 0.8em; font-weight: 700; }
+
+/* ---------- Full-screen reading ---------- */
+.immersive .topbar, .immersive .player, .immersive .notes, .immersive .nav, .immersive .look, .immersive .find { display: none !important; }
+.immersive .reader { padding-bottom: 110px; }
+.immersive.view-pages .reader { padding-bottom: 110px; }
+.full-bar {
+  position: fixed; z-index: 17; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: none; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--text); border: 1px solid var(--border);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.22); backdrop-filter: blur(8px);
+}
+.immersive .full-bar { display: flex; }
+.full-where { padding: 0 10px; font-size: 0.88rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.full-bar .icon-btn[aria-pressed] { color: inherit; background: transparent; }
+body:has(.immersive) #toasts { bottom: 84px; }
+
+@media (max-width: 760px) {
+  .topbar .doc-title { display: none; }
+  .topbar { overflow-x: auto; scrollbar-width: none; }
+}

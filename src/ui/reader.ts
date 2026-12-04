@@ -13,12 +13,14 @@ import { Annotator } from './annotate';
 import { NotesPanel } from './notes';
 import { NavPanel, type NavTab } from './navpanel';
 import { FindBar } from './findbar';
+import { LookPanel, type LookState } from './lookpanel';
+import { enterFullScreen, leaveFullScreen } from '../screen';
 import { promptDialog } from './dialogs';
 import { ToolPanel } from './toolpanel';
 import { PageView } from './pageview';
 import { TextView } from './textview';
 import type { DocView } from './view';
-import { settings, updateSettings, type Tool } from '../settings';
+import { settings, updateSettings, type Settings, type Tool } from '../settings';
 import { Narrator, type NarratorEvents, type NarratorLike } from '../speech';
 import { isInstalled } from '../tts/builtin';
 import { PiperNarrator } from '../tts/piper-narrator';
@@ -93,6 +95,13 @@ class ReaderView implements ReaderControls {
   private tools!: ToolPanel;
   private nav: NavPanel;
   private find: FindBar;
+  private look: LookPanel;
+  /** Bionic reading for this document (text view). */
+  private bionic: boolean;
+  private lookBtn!: HTMLButtonElement;
+  private topbar!: HTMLElement;
+  private fullPlay!: HTMLButtonElement;
+  private fullWhere!: HTMLElement;
   private finder: Finder;
   private hits: TextRange[] = [];
   private hitsMore = false;
@@ -123,6 +132,7 @@ class ReaderView implements ReaderControls {
 
   constructor(private root: HTMLElement, private meta: DocMeta, private text: DocText, private model: TextModel) {
     this.geo = new Geometry(text, model);
+    this.bionic = meta.bionic ?? true;
     const ev: NarratorEvents = {
       onSentence: (i) => this.showSentence(i),
       onWord: (i, a, b) => this.showWord(i, a, b),
@@ -205,18 +215,32 @@ class ReaderView implements ReaderControls {
       onList: () => this.toggleNav(true, 'search'),
       onClose: () => this.closeFind(),
     });
+    this.look = new LookPanel({
+      onLook: (patch) => this.changeLook(patch),
+      onView: (kind) => { if (kind !== this.view?.kind) this.setView(kind); },
+      onBionic: (on) => this.setBionic(on),
+      onFullScreen: () => this.setImmersive(true),
+      onClose: () => this.toggleLook(false),
+    });
     this.nav.setBookmarks(this.bookmarks());
-    root.append(this.notes.el, this.nav.el, this.find.el);
+    root.append(this.notes.el, this.nav.el, this.look.el, this.find.el);
     this.toggleNotes(settings().notesOpen && window.innerWidth >= 1100, false);
     this.bindEvents();
     this.initVoice();
     this.updateStatus();
 
-    this.setView(this.canShowPages() ? settings().view : 'text', false).then(() => {
+    // Each document remembers how it was last shown; one that has not been
+    // opened in this version yet is shown like the last document was.
+    this.setView(this.canShowPages() ? meta.view ?? settings().view : 'text', false).then(() => {
       if (this.disposed) return;
       this.toggleTools(settings().toolsOpen, false);
       this.annotator.load().catch((e) => console.warn('[reader] could not load highlights', e));
       if (meta.position > 0) toast(`Resuming on page ${this.pageOf(this.narrator.index)}`);
+      else if (meta.lastOpenedAt === null && this.view?.kind === 'text' && this.bionic && settings().lookHints < 3 && this.canShowPages()) {
+        // A new document: say why it does not look like the PDF, and how to change that.
+        toast('Shown as text with bionic reading (bold word starts). Tap Aa at the top to change the look or to see the real pages.', 9000, 'look');
+        updateSettings({ lookHints: settings().lookHints + 1 });
+      }
     });
   }
 
@@ -236,7 +260,8 @@ class ReaderView implements ReaderControls {
     this.playerRO?.disconnect();
     this.cleanups.forEach((c) => c());
     if (this.whereTimer) clearTimeout(this.whereTimer);
-    this.root.classList.remove('notes-open', 'nav-open', 'tools-open', 'view-pages', 'view-text', 'is-playing');
+    if (this.root.classList.contains('immersive')) leaveFullScreen();
+    this.root.classList.remove('notes-open', 'nav-open', 'look-open', 'immersive', 'tools-open', 'view-pages', 'view-text', 'is-playing');
     const pdf = this.pdf;
     this.pdf = null;
     pdf?.destroy().catch(() => {});
@@ -290,7 +315,7 @@ class ReaderView implements ReaderControls {
     }
     if (!next) {
       kind = 'text';
-      next = new TextView(this.model);
+      next = new TextView(this.model, this.bionic);
     }
     this.annotator?.detach();
     this.view?.destroy();
@@ -310,7 +335,11 @@ class ReaderView implements ReaderControls {
         return this.setView('text', false);
       }
     }
-    if (remember) updateSettings({ view: kind });
+    if (remember) {
+      updateSettings({ view: kind });
+      this.rememberDoc({ view: kind });
+    }
+    this.look.setState(this.lookState());
     this.viewBtn.replaceChildren(icon(kind === 'pages' ? 'text' : 'pages'));
     this.viewBtn.setAttribute('aria-label', kind === 'pages' ? 'Switch to text view' : 'Switch to page view');
     this.viewBtn.title = kind === 'pages' ? 'Text view' : 'Page view';
@@ -347,7 +376,10 @@ class ReaderView implements ReaderControls {
 
   private toggleNotes(open?: boolean, remember = true) {
     const on = open ?? !this.root.classList.contains('notes-open');
-    if (on) this.toggleNav(false);
+    if (on) {
+      this.toggleNav(false);
+      this.toggleLook(false);
+    }
     this.root.classList.toggle('notes-open', on);
     this.notesBtn.setAttribute('aria-pressed', String(on));
     if (remember) updateSettings({ notesOpen: on });
@@ -403,7 +435,10 @@ class ReaderView implements ReaderControls {
   /** The "Go to" panel shares its place with the notes panel. */
   private toggleNav(open?: boolean, tab?: NavTab) {
     const on = open ?? !this.root.classList.contains('nav-open');
-    if (on) this.toggleNotes(false, false);
+    if (on) {
+      this.toggleNotes(false, false);
+      this.toggleLook(false);
+    }
     this.root.classList.toggle('nav-open', on);
     this.navBtn.setAttribute('aria-pressed', String(on));
     if (!on) return;
@@ -439,8 +474,8 @@ class ReaderView implements ReaderControls {
 
   /** The page that fills the middle of the screen, and the first sentence shown of it. */
   private here(): { sentence: number; page: number } {
-    const top = 72;
-    const bottom = window.innerHeight - 130;
+    const top = this.topEdge();
+    const bottom = window.innerHeight - (this.immersive ? 0 : 130);
     let sentence = this.view?.sentenceAtY(top + 24) ?? this.narrator.index;
     const page = this.view?.pageAtY((top + bottom) / 2) ?? this.pageOf(sentence);
     if (this.pageOf(sentence) < page) sentence = firstSentenceOfPage(this.model, page);
@@ -455,6 +490,7 @@ class ReaderView implements ReaderControls {
     this.bookmarkBtn.setAttribute('aria-pressed', String(marked));
     this.bookmarkBtn.setAttribute('aria-label', marked ? `Remove the bookmark from page ${page}` : `Bookmark page ${page}`);
     this.bookmarkBtn.title = marked ? 'Remove bookmark' : 'Bookmark this page';
+    if (this.immersive) this.fullWhere.textContent = `Page ${page} of ${this.meta.pageCount}`;
     if (!this.root.classList.contains('nav-open')) return;
     this.nav.setPage(page);
     if (this.chapters) this.nav.setCurrentChapter(chapterAt(this.chapters, sentence));
@@ -550,7 +586,7 @@ class ReaderView implements ReaderControls {
     // Start with the first place at or after what is on screen.
     let idx = -1;
     if (hits.length) {
-      const top = this.model.sentences[this.view?.sentenceAtY(84) ?? 0];
+      const top = this.model.sentences[this.view?.sentenceAtY(this.topEdge() + 12) ?? 0];
       idx = top ? hits.findIndex((x) => x.p > top.para || (x.p === top.para && x.e > top.start)) : 0;
       if (idx < 0) idx = 0;
     }
@@ -580,6 +616,108 @@ class ReaderView implements ReaderControls {
   private stepFind(dir: 1 | -1) {
     const n = this.hits.length;
     if (n) this.showHit((this.hitIndex + dir + n) % n);
+  }
+
+  // ---------- reading comfort: background, bionic reading, fonts, full screen ----------
+
+  private get immersive(): boolean {
+    return this.root.classList.contains('immersive');
+  }
+
+  /** Where the document starts on screen: just under the top bar (the very top in full screen). */
+  private topEdge(): number {
+    return this.immersive ? 0 : this.topbar.offsetHeight || 72;
+  }
+
+  private lookState(): LookState {
+    return { view: this.view?.kind ?? 'pages', bionic: this.bionic, canShowPages: this.canShowPages() };
+  }
+
+  /** The "Reading comfort" panel shares its place with the notes and "Go to" panels. */
+  private toggleLook(open?: boolean) {
+    const on = open ?? !this.root.classList.contains('look-open');
+    if (on) {
+      this.toggleNotes(false, false);
+      this.toggleNav(false);
+      this.look.setState(this.lookState());
+    }
+    this.root.classList.toggle('look-open', on);
+    this.lookBtn.setAttribute('aria-pressed', String(on));
+  }
+
+  /** Remembers something about this document (not about the app as a whole). */
+  private rememberDoc(patch: Partial<DocMeta>) {
+    this.meta = { ...this.meta, ...patch };
+    updateDoc(this.meta.id, patch);
+  }
+
+  /**
+   * Makes a change that moves the text around, and keeps the reader at the same
+   * words. Returns a function that lines the text up once more (for a change
+   * that finishes a moment later, like a font that has to load).
+   */
+  private keepPlace(change: () => void): () => void {
+    const view = this.view;
+    const i = view?.kind === 'text' && window.scrollY > 4 ? view.sentenceAtY(this.topEdge() + 8) : null;
+    const before = i !== null && i !== undefined ? view!.sentenceRect(i)?.top : undefined;
+    const align = () => {
+      if (before === undefined || i === null || i === undefined || this.view !== view) return;
+      const after = view!.sentenceRect(i)?.top;
+      if (after !== undefined && Math.abs(after - before) > 1) window.scrollBy({ top: after - before, behavior: 'instant' as ScrollBehavior });
+    };
+    change();
+    align();
+    return align;
+  }
+
+  private changeLook(patch: Partial<Settings>) {
+    const again = this.keepPlace(() => updateSettings(patch));
+    this.look.sync();
+    // A font that is used for the first time arrives a moment later and moves the lines again.
+    if ('font' in patch && document.fonts) {
+      const family = getComputedStyle(document.documentElement).getPropertyValue('--read-font').split(',')[0].trim();
+      Promise.all([document.fonts.load(`400 1em ${family}`), document.fonts.load(`700 1em ${family}`)])
+        .then(() => requestAnimationFrame(again))
+        .catch(() => {});
+    }
+    // Fonts and spacing belong to the text view: show it, so the change can be seen.
+    const forText = 'font' in patch || 'fontSize' in patch || 'lineHeight' in patch || 'textWidth' in patch;
+    if (forText && this.view?.kind !== 'text') {
+      toast('Fonts and spacing are for the text view, so the document is now shown as text.', 5000, 'look');
+      this.setView('text');
+    }
+  }
+
+  private setBionic(on: boolean) {
+    this.bionic = on;
+    this.rememberDoc({ bionic: on });
+    if (this.view instanceof TextView) {
+      const tv = this.view;
+      this.keepPlace(() => tv.setBionic(on));
+    } else if (on) {
+      toast('Bionic reading is for the text view, so the document is now shown as text.', 5000, 'look');
+      this.setView('text');
+      return;
+    }
+    this.look.setState(this.lookState());
+  }
+
+  /** Full-screen reading: only the document, with one small bar to play, pause and come back. */
+  private setImmersive(on: boolean) {
+    if (on === this.immersive) return;
+    if (on) {
+      this.toggleLook(false);
+      this.toggleNav(false);
+      this.toggleNotes(false, false);
+      if (this.find.isOpen) this.closeFind();
+    }
+    this.root.classList.toggle('immersive', on);
+    if (on) {
+      enterFullScreen();
+      toast('Full screen. The small bar at the bottom brings everything back.', 4500, 'look');
+    } else leaveFullScreen();
+    this.tools.refit();
+    this.updateWhere();
   }
 
   private async exportPdf(mode: 'save' | 'share') {
@@ -638,6 +776,9 @@ class ReaderView implements ReaderControls {
     this.bookmarkBtn.onclick = () => this.toggleBookmark();
     this.navBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Go to: chapters, pages and bookmarks', title: 'Go to', 'aria-pressed': 'false' }, icon('contents'));
     this.navBtn.onclick = () => this.toggleNav();
+    this.lookBtn = h('button', { class: 'icon-btn aa', type: 'button', 'aria-label': 'Reading comfort: background, font and bionic reading', title: 'Reading comfort', 'aria-pressed': 'false' },
+      'A', h('small', {}, 'a'));
+    this.lookBtn.onclick = () => this.toggleLook();
     this.notesBtn = h('button', { class: 'icon-btn with-count', type: 'button', 'aria-label': 'Notes and highlights', 'aria-pressed': 'false' },
       icon('note'), h('span', { class: 'count', hidden: true }));
     this.notesBtn.onclick = () => this.toggleNotes();
@@ -690,8 +831,14 @@ class ReaderView implements ReaderControls {
       ),
     );
 
+    this.fullPlay = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Play' }, icon('play'));
+    this.fullPlay.onclick = () => this.togglePlay();
+    this.fullWhere = h('span', { class: 'full-where' });
+    const fullExit = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Leave full screen', title: 'Leave full screen' }, icon('shrink'));
+    fullExit.onclick = () => this.setImmersive(false);
+
     this.root.replaceChildren(
-      h('header', { class: 'topbar' },
+      this.topbar = h('header', { class: 'topbar' },
         h('a', { href: '#/', class: 'icon-btn', 'aria-label': 'Back to library' }, icon('back')),
         h('h1', { class: 'doc-title' }, this.meta.title),
         h('div', { class: 'spacer' }),
@@ -699,6 +846,7 @@ class ReaderView implements ReaderControls {
         this.bookmarkBtn,
         this.navBtn,
         this.viewBtn,
+        this.lookBtn,
         this.toolsBtn,
         this.notesBtn,
         settingsBtn,
@@ -709,10 +857,15 @@ class ReaderView implements ReaderControls {
           : null,
       ),
       player,
+      h('div', { class: 'full-bar', role: 'group', 'aria-label': 'Full screen controls' }, this.fullPlay, this.fullWhere, fullExit),
     );
-    // The notes panel sits between the top bar and the audio bar.
-    this.playerRO = new ResizeObserver(() => this.root.style.setProperty('--player-h', `${player.offsetHeight}px`));
+    // The side panels sit between the top bar and the audio bar, whatever their heights.
+    this.playerRO = new ResizeObserver(() => {
+      this.root.style.setProperty('--player-h', `${player.offsetHeight}px`);
+      this.root.style.setProperty('--top-h', `${this.topbar.offsetHeight}px`);
+    });
     this.playerRO.observe(player);
+    this.playerRO.observe(this.topbar);
   }
 
   private bindEvents() {
@@ -760,6 +913,11 @@ class ReaderView implements ReaderControls {
       } else if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
       else if (e.key === 'ArrowRight') this.narrator.next();
       else if (e.key === 'ArrowLeft') this.narrator.prev();
+    });
+
+    // Leaving the browser's full screen (Esc, or a swipe) brings the bars back too.
+    on(document, 'fullscreenchange', () => {
+      if (!document.fullscreenElement && this.immersive && !isApp) this.setImmersive(false);
     });
 
     on(document, 'visibilitychange', () => {
@@ -811,6 +969,8 @@ class ReaderView implements ReaderControls {
     if (playing) { this.problem?.remove(); this.problem = null; }
     this.playBtn.replaceChildren(icon(playing ? 'pause' : 'play'));
     this.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    this.fullPlay.replaceChildren(icon(playing ? 'pause' : 'play'));
+    this.fullPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     this.root.classList.toggle('is-playing', playing);
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
     if (!playing) this.showBuffering(false);
@@ -930,8 +1090,8 @@ class ReaderView implements ReaderControls {
     if (sel && !sel.isCollapsed) return; // never move text out from under a selection
     const r = this.view?.sentenceRect(i);
     if (!r) return;
-    const top = 80;
-    const bottom = window.innerHeight - 170;
+    const top = this.topEdge() + 8;
+    const bottom = window.innerHeight - (this.immersive ? 90 : 170);
     if (r.top < top || r.bottom > bottom - (bottom - top) * 0.25) this.scrollToSentence(i, 'smooth');
   }
 

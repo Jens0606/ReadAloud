@@ -42,7 +42,7 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 
 | | |
 |---|---|
-| **Real PDF pages** | Documents open looking like the original PDF (cover, pictures, layout). A text-only view is one tap away. |
+| **Real PDF pages or text** | See the original PDF pages (cover, pictures, layout) or the same words as clean text, one tap apart. Each document remembers how you left it. |
 | **Read aloud** | The sentence and word being read are marked on the page; the page follows along. Speed 0.5×–3×. |
 | **Voices** | The tablet's own voices (instant), or ReadAloud's natural voices such as *Emma*. |
 | **Audio prepared in advance** | A document's audio is made in the background and stored, so it plays instantly next time. In the Android app this keeps running with the screen off. |
@@ -51,6 +51,10 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 | **Notes** | Add a note to any mark, see everything in the notes panel, jump to it with a tap. |
 | **Go to** | A chapter list (from the PDF, or found from its headings), a page-number box, and a "Go back" button after every jump. Listening moves to where you go. |
 | **Bookmarks** | Tap the ribbon to mark the page you are on; name your bookmarks and return to them from the Go to panel. |
+| **Backgrounds** | White, paper (with a faint e-reader grain), cream, sepia, soft green, grey, dark, black, or any colour of your own. The PDF pages take the colour too; dark backgrounds turn the page into light print on dark. |
+| **Bionic reading** | The start of each word is bold, to guide the eye. On by default for new documents (in the text view), and one switch turns it off. |
+| **Fonts and spacing** | Four reading fonts (including a book face and a dyslexia-friendly one), text size, line spacing and line length. |
+| **Full screen** | Hides every bar so only the document shows. |
 | **Search** | Find a word or a name: every place is marked on the page and listed with its page number. Capitals and accents do not matter. |
 | **Export** | Save a copy of the PDF **with your highlights, drawings and notes in it**, or your notes as a text file. |
 | **Scanned PDFs** | Text is recognised on the device (OCR). |

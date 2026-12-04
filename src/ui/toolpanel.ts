@@ -152,9 +152,17 @@ export class ToolPanel {
   // ---------- position ----------
 
   private bounds() {
-    const top = (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 72) + 8;
-    const player = document.querySelector('.player')?.getBoundingClientRect().top ?? window.innerHeight;
+    // In full-screen reading the bars are hidden (and measure as nothing).
+    const bar = document.querySelector('.topbar')?.getBoundingClientRect();
+    const top = (bar ? Math.max(0, bar.bottom) : 72) + 8;
+    const p = document.querySelector('.player')?.getBoundingClientRect();
+    const player = p && p.height > 0 ? p.top : window.innerHeight - 72;
     return { top, bottom: Math.max(top + 120, player - 8), right: window.innerWidth - 8 };
+  }
+
+  /** Fits the panel again after the space around it changed. */
+  refit() {
+    if (!this.el.hidden) this.place();
   }
 
   /** Fits the panel on screen (more than one column when the screen is short) and puts it where it was left. */

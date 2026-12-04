@@ -17,6 +17,10 @@ export interface DocMeta {
   cover?: Blob;
   /** Pages the reader has marked to come back to. */
   bookmarks?: Bookmark[];
+  /** How this document was last shown (absent: as the last document was). */
+  view?: 'pages' | 'text';
+  /** Bionic reading in the text view (absent: on). */
+  bionic?: boolean;
 }
 
 export interface Bookmark {

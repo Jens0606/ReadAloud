@@ -47,12 +47,31 @@ interface PageState {
   marks: HTMLElement;
   ink: SVGSVGElement | null;
   canvas: HTMLCanvasElement | null;
+  /** whether the page is mostly light (unknown until it has been drawn once) */
+  light: boolean | null;
   text: HTMLElement | null;
   scale: number;
   drawnScale: number;
   token: number;
   task: RenderTask | null;
   visible: boolean;
+}
+
+/** Whether a drawn page is mostly light (paper with print) rather than dark (a cover, a slide). */
+function isLightPage(canvas: HTMLCanvasElement): boolean {
+  try {
+    const small = document.createElement('canvas');
+    small.width = small.height = 24;
+    const ctx = small.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(canvas, 0, 0, 24, 24);
+    const d = ctx.getImageData(0, 0, 24, 24).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    small.width = small.height = 0;
+    return sum / (d.length / 4) > 140;
+  } catch {
+    return true;
+  }
 }
 
 export class PageView implements DocView {
@@ -100,7 +119,7 @@ export class PageView implements DocView {
       const el = h('div', { class: 'pv-page', 'data-page': pg.page, 'aria-label': `Page ${pg.page}` }, hl, marks);
       const ps: PageState = {
         no: pg.page, w: pg.w ?? 612, h: pg.h ?? 792, el, hl, marks, ink: null, canvas: null, text: null,
-        scale: 1, drawnScale: 0, token: 0, task: null, visible: false,
+        scale: 1, drawnScale: 0, token: 0, task: null, visible: false, light: null,
       };
       this.pages.push(ps);
       this.byNo.set(pg.page, ps);
@@ -295,6 +314,12 @@ export class PageView implements DocView {
     ps.el.prepend(canvas);
     ps.drawnScale = scale;
     ps.el.classList.add('drawn');
+    // A dark background turns light pages into light print on dark. Pages
+    // that are dark already (a cover, a slide) are left as they are.
+    if (ps.light === null) {
+      ps.light = isLightPage(canvas);
+      ps.el.classList.toggle('light', ps.light);
+    }
     if (!ps.text) this.buildText(ps);
     page.cleanup();
   }

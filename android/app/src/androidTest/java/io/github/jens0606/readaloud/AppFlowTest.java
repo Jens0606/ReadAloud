@@ -100,6 +100,25 @@ public class AppFlowTest {
         assertEquals("tap " + selector, "\"ok\"", r);
     }
 
+    /** A new document opens as text; this waits for the reader and brings up the real pages. */
+    private void showPages() throws Exception {
+        waitFor("the document", "document.querySelector('.reader-text .s, .pv-page')", 60_000);
+        eval("if(!document.querySelector('.pv-page')){var b=document.querySelector('.topbar [aria-label=\"Switch to page view\"]');if(b)b.click();}return 1;");
+        waitFor("the PDF page to be drawn", "document.querySelector('.pv-page.drawn canvas') && document.querySelector('.pv-page.drawn canvas').width", 60_000);
+    }
+
+    /** Whether the tablet's status bar (clock, battery) is showing. */
+    private boolean statusBarVisible() {
+        final boolean[] out = { true };
+        MainActivity a = current();
+        if (a == null) return true;
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            android.view.WindowInsets in = a.getWindow().getDecorView().getRootWindowInsets();
+            out[0] = in == null || in.isVisible(android.view.WindowInsets.Type.statusBars());
+        });
+        return out[0];
+    }
+
     private static String quote(String s) {
         return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
@@ -138,9 +157,14 @@ public class AppFlowTest {
             assertTrue("the preparation service showed its notification", shown);
             System.out.println("READALOUD job: " + st.done + "/" + st.total + " rtf " + st.rtf + " threads " + st.threads);
 
-            // ---- open it: real PDF pages are drawn ----
+            // ---- open it: a new document is shown as text with bionic reading (bold word starts) ----
             click(".card .card-title");
-            waitFor("the PDF page to be drawn", "document.querySelector('.pv-page.drawn canvas') && document.querySelector('.pv-page.drawn canvas').width", 60_000);
+            String opened = waitFor("the document as text", "(function(){var t=document.querySelector('.reader-text');"
+                + "return t&&t.querySelectorAll('.s').length?('bold:'+t.querySelectorAll('b').length+' first:'+t.querySelector('.s').innerHTML.slice(0,40)):null})()", 60_000);
+            System.out.println("READALOUD new document: " + opened);
+            assertTrue("bionic reading is on for a new document: " + opened, opened.matches("bold:[1-9].*"));
+            // ---- the real PDF pages are one tap away, and are drawn ----
+            showPages();
             waitFor("the audio bar", "!!document.querySelector('.player')", 10_000);
 
             // ---- listen: the stored clips play one after another ----
@@ -243,7 +267,7 @@ public class AppFlowTest {
 
             // Open it and press play: the service prepares from the reading position on demand.
             eval(card + ".querySelector('.card-title').click();return 1;");
-            waitFor("the PDF page", "document.querySelector('.pv-page.drawn canvas')", 60_000);
+            showPages();
             click(".play-btn");
             waitFor("playback", "document.querySelector('.play-btn').getAttribute('aria-label')==='Pause'", 30_000);
             String first = eval("return document.querySelector('.seek').value");
@@ -313,7 +337,7 @@ public class AppFlowTest {
             String card = "[].filter.call(document.querySelectorAll('.card'),function(c){return /App Test Memo/.test(c.textContent)})[0]";
             waitFor("the first document", card, 30_000);
             eval(card + ".querySelector('.card-title').click();return 1;");
-            waitFor("the PDF page", "document.querySelector('.pv-page.drawn canvas')", 60_000);
+            showPages();
             waitFor("the tool panel", "(function(){var t=document.querySelector('.tools');return t&&!t.hidden&&t.querySelectorAll('button').length})()", 15_000);
             eval("window.scrollTo(0,0);return 1;");
             String before = marks();
@@ -400,7 +424,7 @@ public class AppFlowTest {
             String card = "[].filter.call(document.querySelectorAll('.card'),function(c){return /App Test Memo/.test(c.textContent)})[0]";
             waitFor("the first document", card, 30_000);
             eval(card + ".querySelector('.card-title').click();return 1;");
-            waitFor("the PDF page", "document.querySelector('.pv-page.drawn canvas')", 60_000);
+            showPages();
             eval("window.scrollTo(0,0);return 1;");
 
             // ---- the Go to panel: chapters (or a clear message), and the page box ----
@@ -449,6 +473,89 @@ public class AppFlowTest {
     }
 
     /** evaluateJavascript returns JSON: turn a JSON string back into its text. */
+    @Test
+    public void e_readingComfort_backgrounds_bionic_fonts_andFullScreen() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            String card = "[].filter.call(document.querySelectorAll('.card'),function(c){return /App Test Memo/.test(c.textContent)})[0]";
+            waitFor("the first document", card, 30_000);
+            eval(card + ".querySelector('.card-title').click();return 1;");
+            // It was left on its real pages: each document remembers how it was shown.
+            waitFor("the pages, as this document was left", "document.querySelector('.pv-page.drawn canvas')", 60_000);
+            assertEquals("true", eval("return !document.querySelector('.reader-text')"));
+
+            click(".topbar .aa");
+            waitFor("the reading comfort panel", "(function(){var n=document.querySelector('.look');return n&&getComputedStyle(n).display!=='none'&&n.querySelectorAll('.look-paper').length===10})()", 10_000);
+
+            // ---- sepia: the app and the PDF page take the colour ----
+            click(".look-paper[data-paper='sepia']");
+            String sepia = waitFor("the sepia background", "(function(){if(document.documentElement.dataset.paper!=='sepia')return null;var h=getComputedStyle(document.querySelector('.pv-hl'));"
+                + "return getComputedStyle(document.body).backgroundColor+' | page '+h.backgroundColor+' '+h.mixBlendMode+' | bar '+getComputedStyle(document.querySelector('.player')).backgroundColor})()", 10_000);
+            System.out.println("READALOUD sepia: " + sepia);
+            assertTrue(sepia, sepia.startsWith("rgb(240, 226, 196) | page rgb(240, 226, 196) multiply"));
+            assertFalse("the bars follow the background too: " + sepia, sepia.endsWith("rgb(255, 255, 255)"));
+
+            // ---- paper: a faint grain, like an e-reader ----
+            click(".look-paper[data-paper='paper']");
+            String grain = waitFor("the paper grain", "(function(){if(!document.documentElement.hasAttribute('data-grain'))return null;return getComputedStyle(document.body).backgroundImage.slice(0,30)})()", 10_000);
+            assertTrue(grain, grain.contains("data:image/svg"));
+
+            // ---- dark: light print on a dark page ----
+            click(".look-paper[data-paper='dark']");
+            String dark = waitFor("the dark page", "(function(){if(!document.documentElement.hasAttribute('data-dark'))return null;var c=document.querySelector('.pv-page.light canvas');"
+                + "return c?getComputedStyle(c).filter+' | text '+getComputedStyle(document.body).color+' | '+getComputedStyle(document.querySelector('.pv-hl')).mixBlendMode:null})()", 10_000);
+            System.out.println("READALOUD dark: " + dark);
+            assertTrue(dark, dark.contains("invert(1)") && dark.contains("screen"));
+            click(".look-paper[data-paper='sepia']");
+
+            // ---- bionic reading: turning it on shows the text view, with bold word starts and the same words ----
+            click(".look [data-bionic]");
+            String bionic = waitFor("bionic text", "(function(){var t=document.querySelector('.reader-text');return t&&t.querySelectorAll('b').length?('bold:'+t.querySelectorAll('b').length+' | '+t.querySelector('.s').innerHTML.slice(0,60)+' | '+t.querySelector('.s').textContent.slice(0,30)):null})()", 20_000);
+            System.out.println("READALOUD bionic: " + bionic);
+            assertTrue(bionic, bionic.contains("<b>"));
+            click(".look [data-bionic]");
+            waitFor("plain text again", "document.querySelector('.reader-text')&&document.querySelectorAll('.reader-text b').length===0", 10_000);
+            click(".look [data-bionic]");
+            waitFor("bionic text again", "document.querySelectorAll('.reader-text b').length>0", 10_000);
+
+            // ---- fonts that come with the app, and the text size ----
+            click(".look [data-font='book']");
+            String font = waitFor("the book font", "(function(){var f=getComputedStyle(document.querySelector('.reader-text')).fontFamily;"
+                + "return /Literata/.test(f)&&document.fonts.check('16px Literata')&&document.fonts.check('700 16px Literata')?f:null})()", 20_000);
+            click(".look [data-font='dyslexic']");
+            waitFor("the dyslexia-friendly font", "/OpenDyslexic/.test(getComputedStyle(document.querySelector('.reader-text')).fontFamily)&&document.fonts.check('16px OpenDyslexic')", 20_000);
+            click(".look [data-font='clear']");
+            waitFor("the clear font", "/Atkinson/.test(getComputedStyle(document.querySelector('.reader-text')).fontFamily)&&document.fonts.check('16px \"Atkinson Hyperlegible\"')", 20_000);
+            String size = waitFor("the text size", "getComputedStyle(document.querySelector('.reader-text')).fontSize", 5_000);
+            click(".look [aria-label='Larger text']");
+            String bigger = waitFor("larger text", "(function(){var s=getComputedStyle(document.querySelector('.reader-text')).fontSize;return parseFloat(s)>" + Float.parseFloat(size.replace("px", "")) + "+1?s:null})()", 10_000);
+            System.out.println("READALOUD fonts: " + font + " | size " + size + " -> " + bigger);
+
+            // ---- full screen: the app's bars and the tablet's bars go away, and come back ----
+            click(".look-full");
+            waitFor("full-screen reading", "document.getElementById('app').classList.contains('immersive')&&getComputedStyle(document.querySelector('.topbar')).display==='none'"
+                + "&&getComputedStyle(document.querySelector('.player')).display==='none'&&getComputedStyle(document.querySelector('.full-bar')).display!=='none'", 10_000);
+            boolean hidden = false;
+            for (int i = 0; i < 20 && !hidden; i++) { Thread.sleep(500); hidden = !statusBarVisible(); }
+            System.out.println("READALOUD full screen: status bar hidden " + hidden);
+            assertTrue("the tablet's status bar is hidden in full screen", hidden);
+            click(".full-bar [aria-label='Leave full screen']");
+            waitFor("the bars to come back", "!document.getElementById('app').classList.contains('immersive')&&getComputedStyle(document.querySelector('.topbar')).display!=='none'", 10_000);
+            boolean back = false;
+            for (int i = 0; i < 20 && !back; i++) { Thread.sleep(500); back = statusBarVisible(); }
+            assertTrue("the tablet's status bar is back", back);
+
+            // ---- the look is kept when the app is opened again (the next test run starts clean) ----
+            click(".topbar .aa");
+            click(".look-paper[data-paper='auto']");
+            click(".look [data-font='standard']");
+            click(".look [aria-label='Smaller text']");
+            click(".look [data-view='pages']");
+            waitFor("the pages again", "document.querySelector('.pv-page.drawn canvas')&&!document.documentElement.dataset.paper", 30_000);
+            assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
+        }
+    }
+
     private static String decode(String v) {
         try {
             Object o = new org.json.JSONTokener(v).nextValue();
