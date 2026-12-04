@@ -66,6 +66,10 @@ export interface Settings {
   fixes: Fix[];
   /** How often the note about something being left out has been shown. */
   skipHints: number;
+  /** The folders of the library, in the order they are shown. */
+  folders: string[];
+  /** How the library is ordered. */
+  libSort: LibSort;
   /** How hard the tablet works when preparing audio in the background. */
   effort: Effort;
   /** Only prepare audio while the tablet is charging. */
@@ -73,6 +77,8 @@ export interface Settings {
 }
 
 export type Effort = 'gentle' | 'balanced' | 'fast';
+/** opened = last opened first; added = newest first; title = A to Z; progress = least read first. */
+export type LibSort = 'opened' | 'added' | 'title' | 'progress';
 
 /** hand = read, scroll and select as usual; the others mark the document. */
 export type Tool = 'hand' | 'highlight' | 'underline' | 'strike' | 'pen' | 'note' | 'eraser';
@@ -122,6 +128,8 @@ const DEFAULTS: Settings = {
   skipContents: true,
   fixes: [],
   skipHints: 0,
+  folders: [],
+  libSort: 'opened',
   effort: 'balanced',
   prepOnlyCharging: false,
 };
@@ -129,20 +137,43 @@ const DEFAULTS: Settings = {
 let current: Settings = { ...DEFAULTS };
 const listeners = new Set<(s: Settings) => void>();
 
-export async function loadSettings(): Promise<Settings> {
-  const saved = await getSetting<Partial<Settings>>('settings', {});
-  current = { ...DEFAULTS, ...saved };
+/** Saved settings (possibly from an older version or another device) made complete and usable here. */
+function complete(saved: Partial<Settings>): Settings {
+  const out: Settings = { ...DEFAULTS, ...saved };
   // Older versions remembered one highlight colour, by name.
   const old = (saved as { hlColor?: string }).hlColor;
-  current.toolColors = { ...TOOL_COLORS, ...(old ? { highlight: hexOf(old) } : {}), ...saved.toolColors };
-  delete (current as { hlColor?: string }).hlColor;
-  current.customColors = (saved.customColors ?? []).map(hexOf);
+  out.toolColors = { ...TOOL_COLORS, ...(old ? { highlight: hexOf(old) } : {}), ...saved.toolColors };
+  delete (out as { hlColor?: string }).hlColor;
+  out.customColors = (saved.customColors ?? []).map(hexOf);
+  out.folders = Array.isArray(saved.folders) ? saved.folders.filter((f) => typeof f === 'string' && f.trim() !== '') : [];
+  out.fixes = Array.isArray(saved.fixes) ? saved.fixes : [];
   // The eraser and the one-shot sticky note never stay on between visits.
-  if (current.tool === 'eraser' || current.tool === 'note') current.tool = 'hand';
+  if (out.tool === 'eraser' || out.tool === 'note') out.tool = 'hand';
   // Browser speech is not available in the app, the tablet engine not on the website.
-  if (isApp && current.engine === 'device') current.engine = 'native';
-  if (!isApp && current.engine === 'native') current.engine = 'builtin';
+  if (isApp && out.engine === 'device') out.engine = 'native';
+  if (!isApp && out.engine === 'native') out.engine = 'builtin';
+  return out;
+}
+
+export async function loadSettings(): Promise<Settings> {
+  current = complete(await getSetting<Partial<Settings>>('settings', {}));
   return current;
+}
+
+/** Replaces all settings at once (restoring a backup). Values of the wrong kind are ignored. */
+export async function replaceSettings(saved: Partial<Settings>) {
+  const ok: Record<string, unknown> = {};
+  for (const [key, standard] of Object.entries(DEFAULTS)) {
+    const v = (saved as Record<string, unknown>)[key];
+    if (v === undefined) continue;
+    const fits = standard === null
+      ? v === null || typeof v === 'string' || typeof v === 'object'
+      : Array.isArray(standard) ? Array.isArray(v) : v !== null && typeof v === typeof standard && !Array.isArray(v);
+    if (fits) ok[key] = v;
+  }
+  current = complete(ok as Partial<Settings>);
+  await setSetting('settings', current);
+  listeners.forEach((l) => l(current));
 }
 
 export function settings(): Settings {

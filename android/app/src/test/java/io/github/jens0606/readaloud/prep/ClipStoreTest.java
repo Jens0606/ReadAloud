@@ -53,6 +53,20 @@ public class ClipStoreTest {
     }
 
     @Test
+    public void measuresTheSpaceAFolderTakes() throws Exception {
+        assertEquals(0, ClipStore.sizeOf(new File(dir, "nothing here")));
+        assertEquals(0, ClipStore.sizeOf(null));
+        File sub = new File(new File(dir, "doc"), "voice");
+        assertTrue(sub.mkdirs());
+        try (FileOutputStream o = new FileOutputStream(new File(sub, "0.ogg"))) { o.write(new byte[1000]); }
+        try (FileOutputStream o = new FileOutputStream(new File(sub, "1.ogg"))) { o.write(new byte[234]); }
+        try (FileOutputStream o = new FileOutputStream(new File(dir, "top.bin"))) { o.write(new byte[5]); }
+        assertEquals(1234, ClipStore.sizeOf(new File(dir, "doc")));
+        assertEquals(1239, ClipStore.sizeOf(dir));
+        assertEquals(5, ClipStore.sizeOf(new File(dir, "top.bin")));
+    }
+
+    @Test
     public void ignoresAndTrimsAHalfWrittenLastLine() throws Exception {
         ClipStore s = new ClipStore(dir, 4);
         s.addTokens(0, new long[] {0, 1, 0}, "a");

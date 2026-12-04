@@ -766,6 +766,169 @@ public class AppFlowTest {
         }
     }
 
+    /** The documents and marks the app holds, as one line of text (to compare before and after). */
+    private String snapshot() throws Exception {
+        eval("window.__snap=null;var r=indexedDB.open('readaloud');r.onsuccess=function(){var t=r.result.transaction(['docs','annotations']);"
+            + "var a=t.objectStore('docs').getAll(),b=t.objectStore('annotations').getAll();t.oncomplete=function(){window.__snap=JSON.stringify({"
+            + "docs:a.result.map(function(x){return [x.id,x.title,x.folder||null,x.position,Math.round(x.progress*1000),(x.bookmarks||[]).length,x.view||null,x.bionic,!!x.cover]}).sort(),"
+            + "marks:b.result.map(function(m){return [m.id,m.docId,m.kind||null,m.quote,m.comment]}).sort()})}};return 1;");
+        return waitFor("the list of documents and marks", "window.__snap", 20_000);
+    }
+
+    @Test
+    public void g_library_folders_search_backup_andRestore() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            waitFor("the documents of the earlier tests", "document.querySelectorAll('.grid .card').length>=3", 60_000);
+            String report = "[].filter.call(document.querySelectorAll('.grid .card'),function(c){return /Liquidity Report/.test(c.textContent)})[0]";
+            // The memo of the first tests carries highlights, a drawing and a bookmark.
+            String memo = "[].filter.call(document.querySelectorAll('.grid .card'),function(c){return c.querySelector('.card-title').textContent==='App Test Memo'})[0]";
+            waitFor("the memo", memo, 30_000);
+
+            // ---- a folder, filled from the list of documents ----
+            click(".chip.add");
+            waitFor("the name box", "document.querySelector('.dialog input.text-input')", 10_000);
+            eval("var i=document.querySelector('.dialog input.text-input');i.value='  Board   papers ';i.form.requestSubmit();return 1;");
+            waitFor("the new, empty folder", "(function(){var e=document.querySelector('.empty');return e&&/“Board papers” is empty/.test(e.textContent)})()", 10_000);
+            click(".empty .btn.primary");
+            waitFor("the list to tick", "document.querySelectorAll('.pick-row').length>=3", 10_000);
+            eval("[].forEach.call(document.querySelectorAll('.pick-row'),function(r){if(/Liquidity Report|^App Test Memo$/.test(r.querySelector('strong').textContent))r.querySelector('input').click()});"
+                + "document.querySelector('.dialog .dialog-actions .btn.primary').click();return 1;");
+            waitFor("the folder to show only its documents", "document.querySelectorAll('.grid .card').length===2 && " + report + " && " + memo, 15_000);
+            String chips = waitFor("the folder row", "[].map.call(document.querySelectorAll('.lib-folders .chip'),function(c){return c.textContent+(c.getAttribute('aria-pressed')==='true'?'*':'')}).join(' | ')", 10_000);
+            System.out.println("READALOUD folders: " + chips);
+            assertTrue(chips, chips.contains("Board papers2*") && chips.contains("Not in a folder"));
+
+            // ---- search looks through every folder ----
+            eval("var s=document.querySelector('.lib-search');s.value='MEMO';s.dispatchEvent(new Event('input'));return 1;");
+            String found = waitFor("the search result", "(function(){var h=document.querySelector('.lib-heading:not([hidden])');return h&&/match/.test(h.textContent)?h.textContent+' :: '+[].map.call(document.querySelectorAll('.grid .card-title'),function(t){return t.textContent}).join(' / '):null})()", 10_000);
+            System.out.println("READALOUD search: " + found);
+            assertTrue(found, found.contains("App Test Memo") && !found.contains("Liquidity"));
+            eval("var s=document.querySelector('.lib-search');s.value='';s.dispatchEvent(new Event('input'));document.querySelector('.lib-folders .chip').click();return 1;");
+            waitFor("all documents again", "document.querySelectorAll('.grid .card').length>=3", 10_000);
+            eval("var s=document.querySelector('.lib-sort');s.value='title';s.dispatchEvent(new Event('change'));return 1;");
+            String order = waitFor("the documents by title", "[].map.call(document.querySelectorAll('.grid .card-title'),function(t){return t.textContent}).join(' / ')", 10_000);
+            System.out.println("READALOUD by title: " + order);
+            assertTrue(order, order.indexOf("App Test Memo") < order.indexOf("Liquidity Report"));
+
+            // ---- space used, and deleting one document's prepared audio ----
+            click(".storage-btn");
+            String totals = waitFor("the space used", "(function(){var t=document.querySelector('.store-totals');return t&&!/Working/.test(t.textContent)?t.innerText.replace(/\\n+/g,' | '):null})()", 60_000);
+            System.out.println("READALOUD space: " + totals);
+            assertTrue(totals, totals.contains("Prepared audio") && totals.contains("Voices") && totals.contains("Free on the tablet"));
+            String row = "[].filter.call(document.querySelectorAll('.store-doc'),function(r){return /Liquidity Report/.test(r.textContent)})[0]";
+            String usage = waitFor("the report's row", row + "&&" + row + ".innerText", 10_000);
+            System.out.println("READALOUD report row: " + usage.replace('\n', ' '));
+            assertTrue("the report's prepared audio is counted: " + usage, usage.matches("(?s).*audio \\d.*"));
+            PrepCore core = Prep.get(current()).core;
+            String doc = null;
+            for (PrepCore.Status st : core.statuses()) if (st.title.contains("Liquidity")) doc = st.doc;
+            assertNotNull("the report has prepared audio", doc);
+            assertTrue("its audio takes space", core.audioUsage().get(doc) != null && core.audioUsage().get(doc) > 1000);
+            eval(row + ".querySelector('.btn').click();return 1;");
+            waitFor("the question", "document.querySelector('.dialog .btn.danger')", 10_000);
+            click(".dialog .btn.danger");
+            waitFor("the audio to be gone", row + "&&/no prepared audio/.test(" + row + ".textContent)", 30_000);
+            Long left = core.audioUsage().get(doc);
+            assertTrue("the audio files are deleted", left == null || left == 0);
+
+            // ---- back up ----
+            String before = snapshot();
+            System.out.println("READALOUD before the backup: " + before);
+            assertTrue("there are marks to back up", before.contains("\"marks\":[["));
+            click(".store-backup .btn.primary");
+            String outcome = waitFor("the backup", "(function(){var o=document.querySelector('.store-outcome');return o&&!o.hidden?o.className+' '+o.innerText.replace(/\\n+/g,' | '):null})()", 180_000);
+            System.out.println("READALOUD backup: " + outcome);
+            assertTrue(outcome, outcome.contains("ok") && outcome.contains("Downloads") && outcome.contains("Send a copy"));
+            String last = decode(eval("return document.querySelector('.store-last').textContent"));
+            assertTrue(last, last.contains("Last backup: today"));
+
+            // The file is a real ZIP that the tablet itself can open, with the PDFs inside.
+            ContentResolver cr = current().getContentResolver();
+            Uri zipUri = null;
+            try (Cursor c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE},
+                    MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?", new String[] {"ReadAloud backup%"}, MediaStore.MediaColumns._ID + " DESC")) {
+                assertTrue("the backup file is in Downloads", c != null && c.moveToFirst());
+                zipUri = android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0));
+                System.out.println("READALOUD backup file: " + c.getString(1) + " " + c.getLong(2) + " bytes");
+                assertTrue(c.getString(1), c.getString(1).matches("ReadAloud backup \\d{4}-\\d\\d-\\d\\d.*\\.zip"));
+            }
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = cr.openInputStream(zipUri)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bytes.write(buf, 0, n);
+            }
+            byte[] zip = bytes.toByteArray();
+            java.util.List<String> names = new java.util.ArrayList<>();
+            int pdfs = 0;
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+                byte[] buf = new byte[8192];
+                java.util.zip.ZipEntry e;
+                while ((e = z.getNextEntry()) != null) {
+                    long size = 0;
+                    int n;
+                    while ((n = z.read(buf)) > 0) size += n; // reading to the end also checks the entry's checksum
+                    names.add(e.getName());
+                    if (e.getName().startsWith("documents/") && e.getName().endsWith(".pdf")) {
+                        pdfs++;
+                        assertTrue(e.getName() + " has content", size > 500);
+                    }
+                }
+            }
+            System.out.println("READALOUD backup holds: " + names);
+            assertTrue(names.toString(), names.contains("ReadAloud backup.json") && names.contains("settings.json") && names.contains("How to use this backup.txt"));
+            assertTrue("every document's PDF is inside: " + names, pdfs >= 3 && names.contains("documents/Liquidity Report.pdf") && names.contains("documents/App Test Memo.pdf"));
+            click(".sheet-head .icon-btn");
+
+            // ---- lose a document, then bring it back from the file ----
+            eval(memo + ".querySelector('.card-head .icon-btn').click();return 1;");
+            waitFor("the card menu", "document.querySelector('.menu-dialog .menu-item.danger')", 10_000);
+            click(".menu-dialog .menu-item.danger");
+            waitFor("the question", "document.querySelector('.dialog .btn.danger')", 10_000);
+            click(".dialog .btn.danger");
+            waitFor("the memo to be gone", "!(" + memo + ")", 20_000);
+            String without = snapshot();
+            assertFalse("its highlights are gone with it", without.contains("App Test Memo"));
+
+            click(".storage-btn");
+            waitFor("the backup panel", "document.querySelector('.sheet input[type=file]')", 10_000);
+            String b64 = android.util.Base64.encodeToString(zip, android.util.Base64.NO_WRAP);
+            eval("window.__zip='';return 1;");
+            for (int o = 0; o < b64.length(); o += 40_000) eval("window.__zip+='" + b64.substring(o, Math.min(b64.length(), o + 40_000)) + "';return 1;");
+            eval("var b=atob(window.__zip);var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
+                + "var f=new File([u],'ReadAloud backup.zip',{type:'application/zip'});var dt=new DataTransfer();dt.items.add(f);"
+                + "var inp=document.querySelector('.sheet input[type=file]');inp.files=dt.files;inp.dispatchEvent(new Event('change'));return 'ok';");
+            String ask = waitFor("the question before restoring", "document.querySelector('.restore-confirm')&&document.querySelector('.restore-confirm').innerText.replace(/\\n+/g,' | ')", 60_000);
+            System.out.println("READALOUD restore asks: " + ask);
+            assertTrue(ask, ask.contains("1 document is not on this tablet") && ask.contains("Nothing that is on this tablet now is removed"));
+            assertEquals("the settings are left alone unless asked", "false", eval("return document.querySelector('.restore-confirm .switch').checked"));
+            click(".restore-confirm .btn.primary");
+            String result = waitFor("the result", "(function(){var h=[].filter.call(document.querySelectorAll('.dialog h2'),function(x){return /Backup restored|could not/.test(x.textContent)})[0];"
+                + "return h?h.parentElement.innerText.replace(/\\n+/g,' | '):null})()", 120_000);
+            System.out.println("READALOUD restored: " + result);
+            assertTrue(result, result.contains("Backup restored") && result.contains("1 document added") && result.contains("brought back") && result.contains("Prepare its audio now"));
+            String after = snapshot();
+            assertEquals("everything is back exactly as it was", before, after);
+
+            // The restored document sits in its folder again and its audio can be prepared again.
+            eval("[].forEach.call(document.querySelectorAll('.dialog .dialog-actions .btn'),function(b){if(/Prepare its audio now/.test(b.textContent))b.click()});return 1;");
+            waitFor("the panel to be usable again", "!document.querySelector('.store-backup .btn.primary').disabled", 20_000);
+            click(".sheet-head .icon-btn");
+            String back = waitFor("the restored card", memo + "&&" + memo + ".innerText.replace(/\\n+/g,' | ')", 30_000);
+            System.out.println("READALOUD restored card: " + back);
+            assertTrue(back, back.contains("Board papers"));
+            String prep = waitFor("its audio being prepared again", "(function(){var c=" + memo + ";var t=c&&c.querySelector('.prep').textContent;return t&&/Preparing|Waiting|Audio ready|%/.test(t)?t:null})()", 120_000);
+            System.out.println("READALOUD restored audio: " + prep);
+            // It opens, and its highlights and drawing are there.
+            eval(memo + ".querySelector('.card-title').click();return 1;");
+            showPages();
+            String shown = waitFor("the restored marks on the page", "(function(){var h=document.querySelectorAll('.pv-ann').length,i=document.querySelectorAll('.pv-ink path').length;return h>0&&i>0?h+' highlighted pieces, '+i+' drawing':null})()", 60_000);
+            System.out.println("READALOUD restored marks: " + shown);
+            cr.delete(zipUri, null, null);
+        }
+    }
+
     private static String decode(String v) {
         try {
             Object o = new org.json.JSONTokener(v).nextValue();

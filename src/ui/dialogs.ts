@@ -1,5 +1,10 @@
 import { h } from './dom';
 
+/** Shows `content` as a dialog in the middle of the screen; it is removed when closed. */
+export function openDialog(content: HTMLElement): HTMLDialogElement {
+  return open(content);
+}
+
 function open(content: HTMLElement): HTMLDialogElement {
   const d = h('dialog', { class: 'dialog' }, content);
   document.body.append(d);
@@ -17,6 +22,16 @@ export function confirmDialog(title: string, body: string, okLabel = 'OK', dange
     ok.onclick = () => { result = true; d.close(); };
     cancel.onclick = () => d.close();
     d.addEventListener('close', () => resolve(result));
+  });
+}
+
+/** A message with a single OK button. */
+export function alertDialog(title: string, body: string): Promise<void> {
+  return new Promise((resolve) => {
+    const ok = h('button', { class: 'btn primary', type: 'button' }, 'OK');
+    const d = open(h('div', {}, h('h2', {}, title), h('p', {}, body), h('div', { class: 'dialog-actions' }, ok)));
+    ok.onclick = () => d.close();
+    d.addEventListener('close', () => resolve());
   });
 }
 

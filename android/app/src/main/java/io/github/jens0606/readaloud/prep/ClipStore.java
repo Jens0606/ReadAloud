@@ -440,6 +440,16 @@ public final class ClipStore {
         metaOut = null;
     }
 
+    /** The space a file or a whole folder takes, in bytes. */
+    public static long sizeOf(File f) {
+        if (f == null) return 0;
+        File[] kids = f.listFiles();
+        if (kids == null) return f.length();
+        long n = 0;
+        for (File k : kids) n += sizeOf(k);
+        return n;
+    }
+
     public static void deleteRecursively(File f) {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteRecursively(k);

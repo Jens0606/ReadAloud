@@ -94,6 +94,45 @@ public class FilesPlugin extends Plugin {
         });
     }
 
+    /** Removes a file that was only half received. */
+    @PluginMethod
+    public void discard(PluginCall call) {
+        io.execute(() -> {
+            exportFile(call.getString("name")).delete();
+            call.resolve();
+        });
+    }
+
+    private void openShareSheet(PluginCall call, Uri uri, String mime) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType(mime);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.putExtra(Intent.EXTRA_SUBJECT, call.getString("title", "ReadAloud"));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(send, "Share");
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        getActivity().runOnUiThread(() -> {
+            try {
+                getActivity().startActivity(chooser);
+                call.resolve();
+            } catch (RuntimeException e) {
+                call.reject("No app is available to share with");
+            }
+        });
+    }
+
+    /** Shares a file this app saved to Downloads earlier (the address saveToDownloads returned). */
+    @PluginMethod
+    public void shareSaved(PluginCall call) {
+        String uri = call.getString("uri", "");
+        // Only files this app put into Downloads itself can be passed on.
+        if (uri == null || !uri.startsWith(MediaStore.Downloads.EXTERNAL_CONTENT_URI.toString() + "/")) {
+            call.reject("Nothing to share");
+            return;
+        }
+        openShareSheet(call, Uri.parse(uri), call.getString("mime", "application/octet-stream"));
+    }
+
     @PluginMethod
     public void share(PluginCall call) {
         io.execute(() -> {
@@ -103,21 +142,7 @@ public class FilesPlugin extends Plugin {
                 String mime = call.getString("mime", "application/octet-stream");
                 Uri uri = toDownloads(f, call.getString("name", f.getName()), mime);
                 f.delete();
-                Intent send = new Intent(Intent.ACTION_SEND);
-                send.setType(mime);
-                send.putExtra(Intent.EXTRA_STREAM, uri);
-                send.putExtra(Intent.EXTRA_SUBJECT, call.getString("title", "ReadAloud"));
-                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                Intent chooser = Intent.createChooser(send, "Share");
-                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                getActivity().runOnUiThread(() -> {
-                    try {
-                        getActivity().startActivity(chooser);
-                        call.resolve();
-                    } catch (RuntimeException e) {
-                        call.reject("No app is available to share with");
-                    }
-                });
+                openShareSheet(call, uri, mime);
             } catch (Exception e) {
                 call.reject(String.valueOf(e.getMessage()));
             }

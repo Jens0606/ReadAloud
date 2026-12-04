@@ -8,9 +8,13 @@ interface FilesPlugin {
   /** Writes (or appends) base64 data to a file in the app's export cache. */
   write(o: { name: string; data: string; append: boolean }): Promise<{ bytes: number }>;
   /** Copies an export-cache file into the tablet's Downloads/ReadAloud folder. */
-  saveToDownloads(o: { name: string; displayName: string; mime: string }): Promise<{ location: string }>;
+  saveToDownloads(o: { name: string; displayName: string; mime: string }): Promise<{ location: string; uri?: string }>;
   /** Opens Android's share sheet for an export-cache file. */
   share(o: { name: string; mime: string; title: string }): Promise<void>;
+  /** Opens the share sheet for a file already saved to Downloads. */
+  shareSaved(o: { uri: string; mime: string; title: string }): Promise<void>;
+  /** Removes a half-written export-cache file. */
+  discard(o: { name: string }): Promise<void>;
 }
 
 const Files = registerPlugin<FilesPlugin>('ReadAloudFiles');
@@ -51,6 +55,54 @@ export async function saveFile(bytes: Uint8Array, fileName: string, mime: string
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
   return 'your Downloads folder';
+}
+
+export interface SavedFile {
+  /** where it went, in words */
+  location: string;
+  /** the name it was saved under */
+  name: string;
+  /** app only: lets the saved file be passed to the share sheet */
+  uri?: string;
+}
+
+/**
+ * Saves a file that may be very large (a backup of the whole library),
+ * reading it piece by piece so it never has to fit in memory.
+ */
+export async function saveBlob(blob: Blob, fileName: string, mime: string, onProgress?: (fraction: number) => void): Promise<SavedFile> {
+  const name = safeFileName(fileName);
+  if (isApp) {
+    const CHUNK = 768 * 1024;
+    try {
+      if (blob.size === 0) await Files.write({ name, data: '', append: false });
+      for (let o = 0; o < blob.size; o += CHUNK) {
+        const piece = new Uint8Array(await blob.slice(o, o + CHUNK).arrayBuffer());
+        await Files.write({ name, data: toBase64(piece), append: o > 0 });
+        onProgress?.(Math.min(1, (o + piece.length) / blob.size));
+      }
+      const { location, uri } = await Files.saveToDownloads({ name, displayName: name, mime });
+      return { location, name, uri };
+    } catch (e) {
+      await Files.discard({ name }).catch(() => {});
+      throw e;
+    }
+  }
+  const url = URL.createObjectURL(blob.type === mime ? blob : new Blob([blob], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  onProgress?.(1);
+  return { location: 'your Downloads folder', name };
+}
+
+/** App: opens the share sheet for a file saved with saveBlob. */
+export async function shareSaved(file: SavedFile, mime: string, title: string) {
+  if (file.uri) await Files.shareSaved({ uri: file.uri, mime, title });
 }
 
 /** Opens the share sheet (send to another app, e-mail, Drive…). Falls back to saving. */

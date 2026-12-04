@@ -328,9 +328,9 @@ class Preparer extends EventTarget {
   }
 
   /** Forget a document's preparation and delete its prepared audio (text changed, or document deleted). */
-  forget(docId: string) {
+  forget(docId: string): Promise<void> {
     this.web.forget(docId);
-    if (isApp) nativePrep.remove(docId, true);
+    return isApp ? nativePrep.remove(docId, true) : Promise.resolve();
   }
 
   /** The effort setting changed. */

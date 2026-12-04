@@ -50,6 +50,9 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 | **Lock screen and headphones** | Play, pause and skip from the lock screen, the notification and headphone buttons. In the Android app reading carries on with the screen off. |
 | **Leaves out the clutter** | The voice steps over footnotes and reference lists, tables and captions, citations such as (Smith, 2020) or [12], and contents pages. They stay on the page (grey in the text view); each kind has its own switch, and "Read from here" reads one anyway. |
 | **Pronunciation** | Tap a word or name the voice gets wrong, choose *Pronounce* and type how it should sound. It is used from then on, in every document. |
+| **Folders, search and order** | Put documents in folders, search the library by title, and order it by last opened, newest, title or least read. A *Continue reading* row shows what you were in the middle of. |
+| **Backup** | *Backup → Back up now* saves one ZIP file with your documents, reading positions, bookmarks, highlights, drawings, notes, folders and settings. *Restore from a backup file* brings it back on this or a new tablet and never removes anything. Prepared audio is left out (it is large and can be made again). |
+| **Storage** | See how much space the documents, the prepared audio and the voices take, and delete prepared audio per document or all at once. |
 | **Marking tools** | A floating panel you can drag anywhere: highlighter, underline, strike-through, a pen for drawing, sticky notes, an eraser, undo and redo. Twelve colours for each, plus colours you mix yourself; each tool keeps its colour. |
 | **S Pen** | Drag the pen across words to mark exactly those words; anywhere that is not text, the pen scrolls. Fingers always scroll (or can be allowed to mark too). Reading aloud never stops while you mark. |
 | **Notes** | Add a note to any mark, see everything in the notes panel, jump to it with a tap. |
@@ -90,8 +93,10 @@ Built with Vite + TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) (pages
 * `PrepService` – the foreground service; `PrepPlugin` / `FilesPlugin` – bridges to the web layer.
 * `PlaybackService` / `MediaPlugin` – the media session: lock-screen, notification and headphone controls, and reading with the screen off.
 
+A backup (`src/backup.ts`) is a plain ZIP written by a small built-in writer (`src/zip.ts`) that never holds the library in memory: the PDFs sit in `documents/` under their titles, and `data/<id>/` holds each document's record, text, cover and marks. Restoring checks every record, verifies each PDF against its fingerprint, and merges with what is already there.
+
 What the voice says for each sentence (parts left out, citations removed, pronunciation fixes) is decided in one place, `src/spoken.ts`. Stored audio carries a fingerprint of the wording it was made for, so a change re-makes only the sentences it affects.
 
-Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, real stylus input for the marking tools, chapters, bookmarks and search, the reading-comfort settings, and listening: parts left out, the media notification and headphone buttons, reading with the screen off, the sleep timer).
+Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, real stylus input for the marking tools, chapters, bookmarks and search, the reading-comfort settings, and listening: parts left out, the media notification and headphone buttons, reading with the screen off, the sleep timer, and the library: folders, search, storage, and a backup that is checked with Android's own ZIP reader and restored).
 
 Pushing to `main` deploys the website (`deploy.yml`) and builds the app (`android.yml`).

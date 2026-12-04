@@ -137,6 +137,18 @@ export async function deleteAudio(doc: string, voice?: string) {
   await (await db()).delete('audio', IDBKeyRange.bound(prefix, `${prefix}\uffff`));
 }
 
+/** Bytes of prepared speech kept for each document (the website; the app keeps its audio in files). */
+export async function audioUsage(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  let cursor = await (await db()).transaction('audio').store.openCursor();
+  while (cursor) {
+    const doc = String(cursor.key).split('|')[0];
+    out.set(doc, (out.get(doc) ?? 0) + (cursor.value.blob?.size ?? 0));
+    cursor = await cursor.continue();
+  }
+  return out;
+}
+
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const v = await (await db()).get('settings', key);
   return v === undefined ? fallback : (v as T);

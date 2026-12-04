@@ -319,6 +319,24 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
         });
     }
 
+    /** Space used by prepared audio (per document) and the voice files, and what is free on the tablet. */
+    @PluginMethod
+    public void usage(PluginCall call) {
+        downloads.execute(() -> {
+            try {
+                JSObject docs = new JSObject();
+                for (java.util.Map.Entry<String, Long> e : prep.core.audioUsage().entrySet()) docs.put(e.getKey(), e.getValue().longValue());
+                JSObject o = new JSObject();
+                o.put("docs", docs);
+                o.put("voices", ClipStore.sizeOf(prep.engine.modelFile().getParentFile()));
+                o.put("free", getContext().getFilesDir().getUsableSpace());
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(message(e));
+            }
+        });
+    }
+
     private static String message(Throwable e) {
         return e.getMessage() == null ? e.toString() : e.getMessage();
     }

@@ -538,6 +538,14 @@ public final class PrepCore {
         return r;
     }
 
+    /** The space the audio prepared for each document takes, in bytes, by document. */
+    public Map<String, Long> audioUsage() {
+        Map<String, Long> out = new HashMap<>();
+        File[] docs = new File(root, "audio").listFiles();
+        if (docs != null) for (File d : docs) if (d.isDirectory()) out.put(d.getName(), ClipStore.sizeOf(d));
+        return out;
+    }
+
     public synchronized List<Status> statuses() {
         List<Status> out = new ArrayList<>();
         for (Job j : jobs.values()) out.add(status(j));

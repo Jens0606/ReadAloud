@@ -69,6 +69,8 @@ const ICONS: Record<string, string> = {
   back30: '<path d="M12 5.500V2.200L7.800 5.500 12 8.800V5.500a7 7 0 1 1-7 7"/><text x="12" y="15.700" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui, sans-serif">30</text>',
   fwd30: '<path d="M12 5.500V2.200l4.200 3.300L12 8.800V5.500a7 7 0 1 0 7 7"/><text x="12" y="15.700" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui, sans-serif">30</text>',
   chapPrev: '<path d="M20 6v12l-7.500-6zM12.500 6v12L5 12zM4 6v12"/>',
+  folder: '<path d="M3.500 7a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  box: '<path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M3 4.500h18V8H3z"/><path d="M10 12h4"/>',
   chapNext: '<path d="M4 6v12l7.500-6zM11.500 6v12L19 12zM20 6v12"/>',
 };
 

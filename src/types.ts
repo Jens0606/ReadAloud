@@ -21,6 +21,8 @@ export interface DocMeta {
   view?: 'pages' | 'text';
   /** Bionic reading in the text view (absent: on). */
   bionic?: boolean;
+  /** The folder it was put in (absent: none). */
+  folder?: string;
 }
 
 export interface Bookmark {

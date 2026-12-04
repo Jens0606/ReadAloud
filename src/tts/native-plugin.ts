@@ -45,6 +45,8 @@ export interface PrepPlugin {
   endLive(): Promise<void>;
   getClip(o: { doc: string; voice: string; index: number }): Promise<NativeClip>;
   jobs(): Promise<{ jobs: NativeStatus[] }>;
+  /** Bytes of prepared audio per document, of the voice files, and free on the tablet. */
+  usage(): Promise<{ docs: Record<string, number>; voices: number; free: number }>;
   addListener(event: 'prepStatus', fn: (s: NativeStatus) => void): Promise<PluginListenerHandle>;
   addListener(event: 'clipReady', fn: (c: { doc: string; voice: string; index: number }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'downloadProgress', fn: (p: { part: string; loaded: number; total: number }) => void): Promise<PluginListenerHandle>;
