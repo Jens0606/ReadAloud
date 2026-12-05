@@ -685,6 +685,9 @@ body:has(.immersive) #toasts { bottom: 84px; }
   .brand { font-size: 1.25rem; gap: 6px; }
   .brand .icon { width: 26px; height: 26px; }
 }
+/* The "Add" button is never squeezed; on a narrow phone the name gives way and the book stays. */
+.topbar .add-btn { flex: none; }
+@media (max-width: 430px) { .brand { font-size: 0; gap: 0; } }
 .lib-tools { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
 .lib-search-wrap { position: relative; flex: 1 1 260px; max-width: 560px; display: flex; align-items: center; }
 .lib-search-wrap .icon { position: absolute; left: 14px; width: 20px; height: 20px; color: var(--muted); pointer-events: none; }
