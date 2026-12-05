@@ -8,6 +8,8 @@ export interface LookState {
   view: 'pages' | 'text';
   bionic: boolean;
   canShowPages: boolean;
+  /** only PDFs have real pages to show (absent: it is a PDF) */
+  isPdf?: boolean;
 }
 
 interface Options {
@@ -30,6 +32,8 @@ export class LookPanel {
   private bionic: HTMLInputElement;
   private bionicNew: HTMLInputElement;
   private textNote: HTMLElement;
+  private viewSection!: HTMLElement;
+  private tintRow!: HTMLElement;
   private fontBtns = new Map<FontId, HTMLButtonElement>();
   private sizeOut: HTMLOutputElement;
   private smaller: HTMLButtonElement;
@@ -144,8 +148,8 @@ export class LookPanel {
     this.el = h('aside', { class: 'side look', 'aria-label': 'Reading comfort' },
       h('div', { class: 'notes-head' }, h('h2', {}, 'Reading comfort'), close),
       h('div', { class: 'look-body' },
-        h('section', {}, h('h3', {}, 'Background'), papers, tintRow),
-        h('section', {}, h('h3', {}, 'Show as'), views),
+        h('section', {}, h('h3', {}, 'Background'), papers, (this.tintRow = tintRow)),
+        (this.viewSection = h('section', {}, h('h3', {}, 'Show as'), views)),
         h('section', {},
           h('h3', {}, 'Text'),
           this.textNote,
@@ -194,6 +198,8 @@ export class LookPanel {
       this.viewBtns[kind].classList.toggle('on', view === kind);
     }
     this.viewBtns.pages.disabled = !canShowPages;
+    // A Word file, e-book, article or text has no pages of its own to show.
+    this.viewSection.hidden = this.tintRow.hidden = this.state.isPdf === false;
     this.textNote.hidden = view === 'text';
     this.bionic.checked = bionic && view === 'text';
     this.bionicNew.checked = s.bionicDefault;

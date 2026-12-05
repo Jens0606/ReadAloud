@@ -1,8 +1,8 @@
 # ReadAloud
 
-An audiobook-style PDF reader for your tablet. Add a PDF and ReadAloud turns it into clean, readable text. Scanned PDFs are supported too: their text is recognised with OCR. Later stages add reading aloud with highlighting, notes and bionic reading.
+An audiobook-style reader for your tablet. Add a PDF, a Word file, an e-book, a web article, text you copied or photos of printed pages, and ReadAloud reads it to you, marks the sentence being read, and lets you highlight and take notes as you would on paper.
 
-**Privacy:** everything stays on your device. PDFs, text, notes and settings are stored in the browser's own storage (IndexedDB) and are never uploaded. Even the OCR engine and the built-in voices run on the tablet.
+**Privacy:** everything stays on your device. Documents, text, notes and settings are stored in the app's own storage (IndexedDB) and are never uploaded. Even the OCR engine and the built-in voices run on the tablet. Two things do use the internet, and neither sends anything of yours: a web article is fetched by the tablet straight from its website, and the Android app asks GitHub about twice a day whether a newer version exists.
 
 **Live app:** https://jens0606.github.io/ReadAloud/
 
@@ -18,9 +18,9 @@ The app reads aloud **instantly** with your tablet's own voices.
 4. Tap **Install**. If Google Play Protect asks, tap **More details → Install anyway** (the app is not from the Play Store, so Google does not know it yet).
 5. Open **ReadAloud** from your home screen.
 
-**Updating:** download the same link again and install it over the old one. Your documents stay.
+**Updating:** when a newer version is out, the app says so at the top of the library: tap **Get the update**, open the downloaded file and tap **Update**. (Or download the link above again and install it over the old one.) Your documents, audio and notes stay.
 
-> The app and the website keep separate libraries, so add your PDFs again in the app.
+> The app and the website keep separate libraries. To move from one to the other, use **Backup** in one and **Restore from a backup file** in the other.
 
 ## Or use the website
 
@@ -42,6 +42,11 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 
 | | |
 |---|---|
+| **PDF, Word, e-books, text** | Tap **Add → Files from this tablet** and choose PDFs, Word files (.docx), e-books (EPUB without copy protection), text or Markdown files, or saved web pages, several at once if you like. Headings become chapters. A file that cannot be read is explained (an old .doc, a Kindle book, a damaged file) and the rest are still added. |
+| **Web articles** | **Add → Web article**: type or paste the address of a page and its article is fetched without the menus and adverts. An address of a PDF, Word file or e-book adds that file. (In the Android app; a browser does not let one website read another, so on the website this works for few sites.) |
+| **Paste text** | **Add → Paste text**: anything you copied from an e-mail, a message or a page becomes a document. |
+| **Share to ReadAloud** | In the Android app: in your browser, Files, e-mail or any other app, tap **Share** or **Open with** and choose ReadAloud. A page's address, a document, text or photos arrive in the library and open. On a computer, drag files, a link or text onto the app. |
+| **Scan pages** | **Add → Scan pages**: photograph the pages of a book or a letter one after another (or choose pictures), put them in order, and the text is read from them. |
 | **Real PDF pages or text** | See the original PDF pages (cover, pictures, layout) or the same words as clean text, one tap apart. Each document remembers how you left it. |
 | **Read aloud** | The sentence and word being read are marked on the page; the page follows along. Speed 0.5×–3×. |
 | **Voices** | The tablet's own voices (instant), or ReadAloud's natural voices such as *Emma*. |
@@ -66,6 +71,7 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 | **Search** | Find a word or a name: every place is marked on the page and listed with its page number. Capitals and accents do not matter. |
 | **Export** | Save a copy of the PDF **with your highlights, drawings and notes in it**, or a **summary of your notes** as a Word document, a PDF or plain text, in page order or grouped by colour. |
 | **Scanned PDFs** | Text is recognised on the device (OCR). |
+| **A short tour** | The first time, five short screens show how it works. The **?** button in the library shows them again. |
 | **Private and offline** | Documents, audio, highlights and settings stay on the device. |
 
 ### Preparing audio without overworking the tablet (Android app)
@@ -94,12 +100,16 @@ Built with Vite + TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) (pages
 * `PrepService` – the foreground service; `PrepPlugin` / `FilesPlugin` – bridges to the web layer.
 * `PlaybackService` / `MediaPlugin` – the media session: lock-screen, notification and headphone controls, and reading with the screen off.
 
-A backup (`src/backup.ts`) is a plain ZIP written by a small built-in writer (`src/zip.ts`) that never holds the library in memory: the PDFs sit in `documents/` under their titles, and `data/<id>/` holds each document's record, text, cover and marks. Restoring checks every record, verifies each PDF against its fingerprint, and merges with what is already there.
+Every kind of document goes through the same steps (`src/importer.ts`): a reader in `src/sources/` turns the file into a list of paragraphs and headings (`docx.ts` and `epub.ts` read the XML inside the ZIP with the built-in reader in `src/zip.ts`; `article.ts` uses [Readability](https://github.com/mozilla/readability) on a fetched page; `blocks.ts` reads HTML, plain text and Markdown), and `paginate.ts` cuts that into pages of a comfortable length that start at chapters. Only PDFs have a page view. Pasted text and web articles are stored as the plain text the document is built from, so reading the stored file again always gives the same paragraphs, and highlights stay where they are. Photos of pages become a PDF (`pictures.ts`) and take the PDF path with OCR. Web pages are fetched by the device itself (`web.ts`: `CapacitorHttp` in the app, https only; plain `fetch` on the website), never through a service in between.
+
+What other apps hand over arrives through `IncomingPlugin` (the *Open with* and *Share* intent filters in the manifest): each file is copied into the app's cache at once, and `src/incoming.ts` passes it to the library, which is also where files, links and text dropped onto the app end up. `src/ui/update.ts` compares the app's version with the newest release on GitHub.
+
+A backup (`src/backup.ts`) is a plain ZIP written by a small built-in writer (`src/zip.ts`) that never holds the library in memory: the documents sit in `documents/` under their titles (as .pdf, .docx, .epub or .txt), and `data/<id>/` holds each document's record, text, cover and marks. Restoring checks every record, verifies each file against its fingerprint, and merges with what is already there.
 
 The summary of notes (`src/notes-summary.ts`) is worked out once and then written as text, as a Word document (a few XML files zipped with the same built-in ZIP writer) or as a PDF (pdf-lib, own line breaking and page breaks), so all three say the same thing. Filtering the notes list is plain logic in `src/notes-filter.ts`.
 
 What the voice says for each sentence (parts left out, citations removed, pronunciation fixes) is decided in one place, `src/spoken.ts`. Stored audio carries a fingerprint of the wording it was made for, so a change re-makes only the sentences it affects.
 
-Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, real stylus input for the marking tools, chapters, bookmarks and search, the reading-comfort settings, and listening: parts left out, the media notification and headphone buttons, reading with the screen off, the sleep timer, and the library: folders, search, storage, and a backup that is checked with Android's own ZIP reader and restored, and the notes: search, colour meanings, and the summary as Word, PDF and text, each read back from the tablet's Downloads).
+Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, real stylus input for the marking tools, chapters, bookmarks and search, the reading-comfort settings, and listening: parts left out, the media notification and headphone buttons, reading with the screen off, the sleep timer, and the library: folders, search, storage, and a backup that is checked with Android's own ZIP reader and restored, and the notes: search, colour meanings, and the summary as Word, PDF and text, each read back from the tablet's Downloads, and the other sources: the first-time tour, a Word file and an e-book, pasted text, a web article fetched from a small website the test runs on the tablet itself, *Share* and *Open with* intents for an address, one file and several files, both into the running app and into one that has to start first, and a picture of a page read with OCR).
 
 Pushing to `main` deploys the website (`deploy.yml`) and builds the app (`android.yml`).

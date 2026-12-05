@@ -1,13 +1,13 @@
 import { getDoc, getFile, getText, updateDoc } from '../db';
 import { newId } from '../annotations';
-import { chapterAt, detectChapters, firstSentenceOfPage, mainChapters, outlineChapters, type Chapter } from '../chapters';
+import { chapterAt, detectChapters, firstSentenceOfPage, headingChapters, mainChapters, outlineChapters, type Chapter } from '../chapters';
 import { Finder } from '../search';
 import { exportHighlightedPdf, ProtectedPdfError } from '../export-pdf';
 import { openPdf } from '../extract';
 import { saveFile, shareFile } from '../files';
 import { Geometry } from '../geometry';
 import { reextract } from '../importer';
-import { GEOMETRY_VERSION, type Annotation, type Bookmark, type DocText, type TextRange } from '../types';
+import { GEOMETRY_VERSION, sourceOf, type Annotation, type Bookmark, type DocText, type TextRange } from '../types';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Annotator } from './annotate';
 import { NotesPanel } from './notes';
@@ -193,6 +193,7 @@ class ReaderView implements ReaderControls {
     });
     this.tools = new ToolPanel({
       host: root,
+      textOnly: !this.isPdf,
       onTool: (t) => this.chooseTool(t),
       onUndo: () => this.annotator.undo(),
       onRedo: () => this.annotator.redo(),
@@ -206,6 +207,7 @@ class ReaderView implements ReaderControls {
         if (a.length > 1) toast('Drawing removed. Tap undo in the tool panel to bring it back.', 4000);
       },
       onExportPdf: (mode) => this.exportPdf(mode),
+      pdf: this.isPdf,
       onSummary: (choice, list) => this.exportSummary(choice, list),
       onClose: () => this.toggleNotes(false),
     });
@@ -300,9 +302,14 @@ class ReaderView implements ReaderControls {
 
   // ---------- views (real PDF pages / reflowed text) ----------
 
+  /** Only a PDF has pages of its own; Word files, e-books, articles and text are shown as text. */
+  private get isPdf(): boolean {
+    return sourceOf(this.meta) === 'pdf';
+  }
+
   /** Page view needs the stored text positions (and the PDF itself). */
   private canShowPages(): boolean {
-    return (this.text.geom ?? 0) >= GEOMETRY_VERSION && this.text.pages.every((p) => p.w && p.h);
+    return this.isPdf && (this.text.geom ?? 0) >= GEOMETRY_VERSION && this.text.pages.every((p) => p.w && p.h);
   }
 
   private ensurePdf(): Promise<PDFDocumentProxy | null> {
@@ -346,7 +353,7 @@ class ReaderView implements ReaderControls {
     }
     if (!next) {
       kind = 'text';
-      next = new TextView(this.model, this.bionic);
+      next = new TextView(this.model, this.bionic, this.text.headings ? new Map(this.text.headings) : undefined);
     }
     this.annotator?.detach();
     this.view?.destroy();
@@ -484,11 +491,14 @@ class ReaderView implements ReaderControls {
     if (this.chapters) return Promise.resolve(this.chapters);
     this.chaptersLoading ??= (async () => {
       let list: Chapter[] = [];
-      try {
-        const pdf = await this.ensurePdf();
-        if (pdf) list = await outlineChapters(pdf, this.model);
-      } catch (e) {
-        console.warn('[reader] could not read the chapter list', e);
+      if (!this.isPdf) list = headingChapters(this.text, this.model);
+      else {
+        try {
+          const pdf = await this.ensurePdf();
+          if (pdf) list = await outlineChapters(pdf, this.model);
+        } catch (e) {
+          console.warn('[reader] could not read the chapter list', e);
+        }
       }
       if (list.length < 2) {
         const found = detectChapters(this.text, this.model);
@@ -662,7 +672,7 @@ class ReaderView implements ReaderControls {
   }
 
   private lookState(): LookState {
-    return { view: this.view?.kind ?? 'pages', bionic: this.bionic, canShowPages: this.canShowPages() };
+    return { view: this.view?.kind ?? 'pages', bionic: this.bionic, canShowPages: this.canShowPages(), isPdf: this.isPdf };
   }
 
   /** The "Reading comfort" panel shares its place with the notes and "Go to" panels. */
@@ -977,6 +987,7 @@ class ReaderView implements ReaderControls {
     this.viewBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Switch view' }, icon('text'));
     this.viewBtn.onclick = () => {
       if (!this.canShowPages()) return toast('Page view is not available for this document.');
+      // (the button is not shown at all for documents that are not PDFs)
       this.setView(this.view?.kind === 'pages' ? 'text' : 'pages');
     };
     this.toolsBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Marking tools', title: 'Marking tools', 'aria-pressed': 'false' }, icon('highlighter'));
@@ -1066,7 +1077,7 @@ class ReaderView implements ReaderControls {
         this.findBtn,
         this.bookmarkBtn,
         this.navBtn,
-        this.viewBtn,
+        this.isPdf ? this.viewBtn : null,
         this.lookBtn,
         this.toolsBtn,
         this.notesBtn,

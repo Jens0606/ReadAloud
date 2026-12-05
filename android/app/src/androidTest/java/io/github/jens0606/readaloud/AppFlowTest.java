@@ -6,6 +6,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.ContentResolver;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.SystemClock;
@@ -42,6 +43,10 @@ public class AppFlowTest {
 
     /** A six-page report with a contents page, footnotes, citations, a table, captions and a reference list. */
     private static final String PDF3_BASE64 = "JVBERi0xLjQKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUiAvRjMgNCAwIFIKPj4KZW5kb2JqCjIgMCBvYmoKPDwKL0Jhc2VGb250IC9IZWx2ZXRpY2EgL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YxIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKMyAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYS1Cb2xkIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nIC9OYW1lIC9GMiAvU3VidHlwZSAvVHlwZTEgL1R5cGUgL0ZvbnQKPj4KZW5kb2JqCjQgMCBvYmoKPDwKL0Jhc2VGb250IC9UaW1lcy1Sb21hbiAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjMgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iago1IDAgb2JqCjw8Ci9Db250ZW50cyAyMCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCAxOSAwIFIgL1Jlc291cmNlcyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKNiAwIG9iago8PAovQ29udGVudHMgMjEgMCBSIC9NZWRpYUJveCBbIDAgMCA1OTUuMjc1NiA4NDEuODg5OCBdIC9QYXJlbnQgMTkgMCBSIC9SZXNvdXJjZXMgPDwKL0ZvbnQgMSAwIFIgL1Byb2NTZXQgWyAvUERGIC9UZXh0IC9JbWFnZUIgL0ltYWdlQyAvSW1hZ2VJIF0KPj4gL1JvdGF0ZSAwIC9UcmFucyA8PAoKPj4gCiAgL1R5cGUgL1BhZ2UKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0NvbnRlbnRzIDIyIDAgUiAvTWVkaWFCb3ggWyAwIDAgNTk1LjI3NTYgODQxLjg4OTggXSAvUGFyZW50IDE5IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago4IDAgb2JqCjw8Ci9Db250ZW50cyAyMyAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCAxOSAwIFIgL1Jlc291cmNlcyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKOSAwIG9iago8PAovQ29udGVudHMgMjQgMCBSIC9NZWRpYUJveCBbIDAgMCA1OTUuMjc1NiA4NDEuODg5OCBdIC9QYXJlbnQgMTkgMCBSIC9SZXNvdXJjZXMgPDwKL0ZvbnQgMSAwIFIgL1Byb2NTZXQgWyAvUERGIC9UZXh0IC9JbWFnZUIgL0ltYWdlQyAvSW1hZ2VJIF0KPj4gL1JvdGF0ZSAwIC9UcmFucyA8PAoKPj4gCiAgL1R5cGUgL1BhZ2UKPj4KZW5kb2JqCjEwIDAgb2JqCjw8Ci9Db250ZW50cyAyNSAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCAxOSAwIFIgL1Jlc291cmNlcyA8PAovRm9udCAxIDAgUiAvUHJvY1NldCBbIC9QREYgL1RleHQgL0ltYWdlQiAvSW1hZ2VDIC9JbWFnZUkgXQo+PiAvUm90YXRlIDAgL1RyYW5zIDw8Cgo+PiAKICAvVHlwZSAvUGFnZQo+PgplbmRvYmoKMTEgMCBvYmoKPDwKL091dGxpbmVzIDEzIDAgUiAvUGFnZU1vZGUgL1VzZU5vbmUgL1BhZ2VzIDE5IDAgUiAvVHlwZSAvQ2F0YWxvZwo+PgplbmRvYmoKMTIgMCBvYmoKPDwKL0F1dGhvciAoYW5vbnltb3VzKSAvQ3JlYXRpb25EYXRlIChEOjIwMjYxMjA0MjE1ODEwKzAwJzAwJykgL0NyZWF0b3IgKGFub255bW91cykgL0tleXdvcmRzICgpIC9Nb2REYXRlIChEOjIwMjYxMjA0MjE1ODEwKzAwJzAwJykgL1Byb2R1Y2VyIChSZXBvcnRMYWIgUERGIExpYnJhcnkgLSBcKG9wZW5zb3VyY2VcKSkgCiAgL1N1YmplY3QgKHVuc3BlY2lmaWVkKSAvVGl0bGUgKExpcXVpZGl0eSBSZXBvcnQpIC9UcmFwcGVkIC9GYWxzZQo+PgplbmRvYmoKMTMgMCBvYmoKPDwKL0NvdW50IDUgL0ZpcnN0IDE0IDAgUiAvTGFzdCAxOCAwIFIgL1R5cGUgL091dGxpbmVzCj4+CmVuZG9iagoxNCAwIG9iago8PAovRGVzdCBbIDUgMCBSIC9GaXQgXSAvTmV4dCAxNSAwIFIgL1BhcmVudCAxMyAwIFIgL1RpdGxlIChJbnRyb2R1Y3Rpb24pCj4+CmVuZG9iagoxNSAwIG9iago8PAovRGVzdCBbIDcgMCBSIC9GaXQgXSAvTmV4dCAxNiAwIFIgL1BhcmVudCAxMyAwIFIgL1ByZXYgMTQgMCBSIC9UaXRsZSAoMSBXaHkgbGlxdWlkaXR5IG1hdHRlcnMpCj4+CmVuZG9iagoxNiAwIG9iago8PAovRGVzdCBbIDggMCBSIC9GaXQgXSAvTmV4dCAxNyAwIFIgL1BhcmVudCAxMyAwIFIgL1ByZXYgMTUgMCBSIC9UaXRsZSAoMiBUaGUgbnVtYmVycykKPj4KZW5kb2JqCjE3IDAgb2JqCjw8Ci9EZXN0IFsgOSAwIFIgL0ZpdCBdIC9OZXh0IDE4IDAgUiAvUGFyZW50IDEzIDAgUiAvUHJldiAxNiAwIFIgL1RpdGxlICgzIE91ciBhZHZpY2UpCj4+CmVuZG9iagoxOCAwIG9iago8PAovRGVzdCBbIDEwIDAgUiAvRml0IF0gL1BhcmVudCAxMyAwIFIgL1ByZXYgMTcgMCBSIC9UaXRsZSAoUmVmZXJlbmNlcykKPj4KZW5kb2JqCjE5IDAgb2JqCjw8Ci9Db3VudCA2IC9LaWRzIFsgNSAwIFIgNiAwIFIgNyAwIFIgOCAwIFIgOSAwIFIgMTAgMCBSIF0gL1R5cGUgL1BhZ2VzCj4+CmVuZG9iagoyMCAwIG9iago8PAovRmlsdGVyIFsgL0FTQ0lJODVEZWNvZGUgL0ZsYXRlRGVjb2RlIF0gL0xlbmd0aCA0NTAKPj4Kc3RyZWFtCkdhdD0mYj4sci8mQTdgZmsjYDAlRm8iWFVVZio+OiEiJi0qQ19KME4xajNYciVLMVkpSlFASSw4Qj1bPVJHRS4mIlwvRFhzMzJLai48MGJkK0IkOG5AWmpELW4kLyUuaCo/P15BZ3QlLTMxOCkvRjVDOzRlLHVpbG4/K2F1Ym9kdCY4cywsWDxCPyUrX2BKTyUvX1c9I0NHJGA6K1lQKTsnPkpHbVpVT1NjNjZxUihqLmtAKSQhRCRTVm1iLltDb2knVlRSYmE+I2RtITxNTD1fIiNgOU5XQT5pQkkzVmJfUD5zTG4kPk1eWygkQyctI187aGU4Jic/VEpkSS9iJV4iYl8nWi1mQVwyNl5Za0YtVCFHOmhvLnFuc1shUTNOMl0+TDokTDdsMyErOT4kXj8yQCxcbyI4JEdnOmBIS2g3ZjEoJVhyKiU2YnFZc0ctXVpSPyo6PV9idDleYStEMGw9Ny82V1lEJUxkKmU+UUQyZlNEVFQ8czw6J0xYLydAMCZJLU4iKks9MF8sVztzRSUiN0w/b0I7R09EZk5zJUNkOkBgNkItR15CMV9KYmFOXyxqUy4qYClQcF0qLVVeI1R+PmVuZHN0cmVhbQplbmRvYmoKMjEgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggNDAxCj4+CnN0cmVhbQpHYXVhOzkyQzNwKGUrMnNNSmtNZFc6V0B0PkUnc1YtOlpKJm9gdVFDLEVRPmthbyRLaWBebS10IWZJWVpZXERHXi9nZ1hSZTFLSjVvKlhEWl9wb2IzOUwqTHIxVzJPQ15vXkBUJDMhKzsjUkVuXlBZKyFSRDVALCJxaicyV3MyOHAoUSY/aE87Qko/OyVwSWRHWzVHQUo/XCFTMUlIY3JmaCExZmNeSmZiUTU4SzE7PUk2XDNZQU4jLj8jSWlfJWFrQ1s7aFpXXjBudSIoOkE7cTowLVcubShXPmsmJCFPal0hWllPVCNQXV1rPyEzRWMhN2ZlLGUqXV43Lj5CODRFUGddclUsSSwtJVJDP1QqU2hYNF1CWE5ENkFDVmMxP1FrOEBBXTZtKjFRRTg0bGAxTCprTjM9YEZrVS4mTEdYT001YnRgMS1uT2IwOk9WS1Z1X0IrKXExNjoyZS1iNFYyMiEiTDZjZDY1dGI9QlQ/dSRkT00uMUE7TWI1QDBHUDQmSE1pJ2oobTZPJG4zWyF+PmVuZHN0cmVhbQplbmRvYmoKMjIgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggOTA1Cj4+CnN0cmVhbQpHYXQ9KGFfb2llJkFAcmtoVSpjV2BLXCJWUyJfPy5aaXBkRWtUUychW1JNI0dNSCEhZFk1YzQnSER0MFE0cDFxbzp1b2kpQWskMUxRXGJCOSVHXidUXWJfNS9uZSxEck4wJlAwUWI8KEgnOE4uLSdbb3BGYlwkR2FUQVVnL3BuTS1ocG9ISC9SaW5tcDwvUGM3NkRda1dXJVtZUGctTWRrOikxcT86ZVU4VkZaN0M2T2FkWG5JZHFRQ0NiY1o6YVklVUUwbzpeW0RzdCI3bDZAQUI1PiwnRDNWXElrQjFZYTVEI21qbTJVcS8mZ1UvbFw4WyM1M0B0Lj8rP09baWozZGVTM24tUjpgLjc1X1hRUUBZa046Z2xGJWEoQ1RwS2NCLT10cDgkJj9maWM8YltPay5RbiZfJSg2by5QUmckSmVzPUolVjVDSy9PVVxdaU4ialc3IjhGVGthImoyJE8tSUwybnM2KjtnNXE3Qls4YmtHJjhqI19yITxzYlAlcVheMWR1cSFQTXFRY0FMPWVIakZ1QTg9I0VkW3BNLkRKTTU1bXQ/KG8+SkFQSy9YUks1NUVOTTghRzcvRS8rWS1oSUkrYiRhSzFAKFBCYFUqLExxL2o3ZCxuQzUkbGZmcUAnPjYhRk1yKCI8QHFmLVc3MFBNUFBvc19DU1JgXC49Qls4akZEcXBGMFE9R0xSYkMtZUxNVkxnZSFnUTtEXUEyMmxmU0UzTGskY1xoRl5hZmFZcFVgR1M6PzpeIzhaQVhvKTIsYHRvS2lGdXRDMVdtOlw0JUpWblY2b2wsJUdOZm5BKnRDTmVoMlxJLHBIaDsiSFZdZzRcLDlkOUdlanRrXyxVV0tRSEpdY205MFc/OSIhZygzWEAtbmdHMCFLUFJDXipHZzJBZTBdaV9JJUs1N29XKz1xTEFjLlRzMTwtYjghXXItLlRMTEYpRF00TyxuZmpRMWppcj5kYCtTJW9SPlxzLmFbOEs7XHNqLj8vdT50SUheJXVCWW5hRklTTHRLLUciTFdTLjNRJWMkN3BEa2VBZUwnPyshLnRVTmBEKVlvbmRwU1cvSUdFPm9UPkhpb3JIQy9uXUUyQT9LZz5JLnFQa3RlKE5mb0lAITtXMiJYXj5iOiozQGIkSykoLjsuNlFFOycuLHBhXEs5c20oTTkpUE1OKzIySFphMFlxcjw5Ji5YNSF+PmVuZHN0cmVhbQplbmRvYmoKMjMgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggOTgwCj4+CnN0cmVhbQpHYXQ9Kj8jUTJkJ1JlPDJcPCNIRjBvWXFwZ1kvY25WRmF1cnJkW0ErNVNcNlFfa1FNTG4oSjZtOWsuJ3FCbkxPZmdpTGZMRiJbWV9yIi9JKlsvZFpeSShDW2ordDImLmlaTyFII0NKKj4wKzJmMkFlQVEuJUolMFFuSGxpP1JOJDpSXmg4SzNRVTlBN1chSytvTFBldE1rUiw1WSo0aGhMRWlENWZxJGNAVCpXPygoWTlfTz9dLXM/dENDTj4lQ0dpSWNjXiVjRjk+Mi1mOnBucStrUmpxYVdhWCNYWEsrPWJoSSshI0pRTiJlPD1MU2BQPEc2NWdmZl4+LjIzJDtGMSxobExHQFxlXjZXNlxlRTZRL0IvNWlzUCRLW1UlMio7ImU4Jj86Q1c3MjcyZkxfI0k8Y1pOU1ByOT1pX19VI2A1cDpKM2M9STVVRDM4aS1abyVON1YwSFoqVVckTUc+NVAsOkV1ayE0bj1JaF0zXyRVN140MztAWV43bjRzR3QrblNUa0E9I2tzayQ/QnA4R1dlInJBZTldRyV1cy4nOi06WFVARFg4J0doVHUlMnQ9alshSW5qYEZWJmc9MzZrMkNtRC82PypmaDBEJy04R1UlT1NiVWw/KlorL3RzQF9ZNjJoNU01Mi5PKmVjX0tFQTY+dG5WZFJqTWgoWnQuWVQtLXJZZjdMSldWXSQ4KjwrYkBOXV9eQlZhVE5xNVUtcHMhTzZOO2shK1Voc3BfbCZMOE1LOz9FY0phKTs+Ql4wYnQhWCU4cTwzJkhPRjQ7Zlw0NksnRyo2RXJLLDRJO21oVkNjUEssRyZHXlcrKSY7OjMwK0hpYXQ0MVVkL10yMmJUKGw8XHBAPVAxM3Q7bEcrZ1ZUWTxJSzdNYU0qLFBaNVRCLXQ/YXE0O0wmLFIuRUEpXm0iRkM2L1s2PWlXRipba15iYlMwUkRZSSktbCZgdWQyWTRGT1I3NCYjV3QjKEJsZ2YvRTZCOi11V2xddGZSVmRJZzNtaSwhMGkmOT88QyUrLjVAPCsoSCVBTlFvXTI2RHU6SC5LZigkbEVkQWBoPCpUZUJnI0ApWVM8KzFOXk5gPklnUzxFV29SJC9TX18wK28+M0VTTWhASC1JJC5yNiZsb1VXWExgIT5SKDRvZ2MoXWdnJ04oN0NrcF1ZQHVBXnFaQCkiZSZjJz4yUChDSVBecFUkbDAlVmEkTkluMEI0MiI5WmtqbkdvaTFJayYmVHJWMV5xL2MyVlplImVbcz1fbUJCRkE6LFFYVEFOYEVLKEFlRyhaSWZYMCE6UFx+PmVuZHN0cmVhbQplbmRvYmoKMjQgMCBvYmoKPDwKL0ZpbHRlciBbIC9BU0NJSTg1RGVjb2RlIC9GbGF0ZURlY29kZSBdIC9MZW5ndGggNDYyCj4+CnN0cmVhbQpHYiFsWzV1Myt1J1NQclInbSRHdE85T0BkVUYkbj0pSXBXKz1RLVpoZEtPaDJDQih1LlByQDBbWyJtTSwtIV08XURoXURRSldQcl5tc0c7b0FAVDJhJi51Mk82a1VjZFNvQzBZNSJCKTdTNC9la0VLSSdoUF0tJTZvRTJFPm5RaUU7OXApT3AnZDNwMjwmRXUuaXRzR09KTGlqSWRmbSUkQT0jSVhRLVYrO0Jkc1RCYC5MSWpGbypEJ21HVmBTT1w2cGcmZ0crOTskLiwnPS1fMywvOEBQX1pqdWExWSNOQ1FCcm0uVC8+T24rVylMJ1hFaEpIOiMxJ1wwajxpT1UqVCxJSyFSYywmL0FbXGRZIXVhaC5daUliMykiNU5BanRHLCEiWlhjPGNdUydbXGckLVQnTCtuVj43Q0FbIW4pIWRkOUdDV1VcIipeIi1BbDk/ZVFfRHJdYS1VO0s0WGZbdXFpTS8+Iz1TMU0sRE4rKjAtLV05UTpUQGY7T1xoM186W0IqPUNiJ0sqVlYuQmhSU2sqcGM0c1YmOCdtVjVJOCo2dWE/Z2MvMU5TS19HW0k0RGxvMTooYT1jK0trJT8pWl0hMCJWbVxZSUwwfj5lbmRzdHJlYW0KZW5kb2JqCjI1IDAgb2JqCjw8Ci9GaWx0ZXIgWyAvQVNDSUk4NURlY29kZSAvRmxhdGVEZWNvZGUgXSAvTGVuZ3RoIDQ5Nwo+PgpzdHJlYW0KR2F0PWdkOyVEaSdTYylKJ2BZIWMqNylaRio0cEY8PTtkcmgyQU5oQF4vOkVcNnFdKT9QMjRLb1lOMkxVQHVydGYjX10hTFREZyZJQGI1O1dXczJaM0koXmsnIWA9VHUuIyMxTSVsJkFPZDpxXSlfKiI4WEghXVFMTFJYKlQkKnRNW14lP20hKzwkIy1PTWkzKkEwKUY5XFJyYWpAUVQ+PiI3YUA6KydlXTQ6XUtVVTgsaS1kb3VMTC1wN09kI01daFsyMm0kWzJATSw6QlAqa2ZcKjkiSWQ+WTNbIV1uK1VWMTokMUVgSz1CWylfTGV0Q0MlaStwPyI1U24xcEFzaXQxSGtQMEtiQ2RUS21dLi9oZXNEQiVUdFcwdFMxbz1NQTYuI1hZZm9WM2RnRSonWmc6TUVrVCdfZD9hNFlOJkUvZW4uLjI6Y1NfYTYoL1xtU0VXbj9MMV1VcE0taEE9MDI4UCgiPCFuRCdTZSVlQjBXIS0qNElxJ3VsREQnSF1bJkFPJkZHTUo1Q1ZTOUlgbTZLZDgpXigyQV4pM1MmOT5AZmotNFpQNGI6bkopNUlBc1xSXTtNcSFjMCEvb0VmRU5CbWYmJmFwXkhTXGk8QiwtTDlMKTwtN05PPTokNE9iZkxsRCQtTkhWU2F0KHItfj5lbmRzdHJlYW0KZW5kb2JqCnhyZWYKMCAyNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwNjEgMDAwMDAgbiAKMDAwMDAwMDExMiAwMDAwMCBuIAowMDAwMDAwMjE5IDAwMDAwIG4gCjAwMDAwMDAzMzEgMDAwMDAgbiAKMDAwMDAwMDQ0MCAwMDAwMCBuIAowMDAwMDAwNjQ1IDAwMDAwIG4gCjAwMDAwMDA4NTAgMDAwMDAgbiAKMDAwMDAwMTA1NSAwMDAwMCBuIAowMDAwMDAxMjYwIDAwMDAwIG4gCjAwMDAwMDE0NjUgMDAwMDAgbiAKMDAwMDAwMTY3MSAwMDAwMCBuIAowMDAwMDAxNzU4IDAwMDAwIG4gCjAwMDAwMDIwMjggMDAwMDAgbiAKMDAwMDAwMjEwMiAwMDAwMCBuIAowMDAwMDAyMTk1IDAwMDAwIG4gCjAwMDAwMDIzMTIgMDAwMDAgbiAKMDAwMDAwMjQxOSAwMDAwMCBuIAowMDAwMDAyNTI1IDAwMDAwIG4gCjAwMDAwMDI2MTcgMDAwMDAgbiAKMDAwMDAwMjcwOCAwMDAwMCBuIAowMDAwMDAzMjQ5IDAwMDAwIG4gCjAwMDAwMDM3NDEgMDAwMDAgbiAKMDAwMDAwNDczNyAwMDAwMCBuIAowMDAwMDA1ODA4IDAwMDAwIG4gCjAwMDAwMDYzNjEgMDAwMDAgbiAKdHJhaWxlcgo8PAovSUQgCls8MDBiOTE2NTYyNWJmZGIzMmUzMWNhZjAzOGViMDM5ZDk+PDAwYjkxNjU2MjViZmRiMzJlMzFjYWYwMzhlYjAzOWQ5Pl0KJSBSZXBvcnRMYWIgZ2VuZXJhdGVkIFBERiBkb2N1bWVudCAtLSBkaWdlc3QgKG9wZW5zb3VyY2UpCgovSW5mbyAxMiAwIFIKL1Jvb3QgMTEgMCBSCi9TaXplIDI2Cj4+CnN0YXJ0eHJlZgo2OTQ5CiUlRU9GCg==";
+    // Tiny files for the test of the other kinds of document: a Word report with two headings, a second Word file, and an e-book of two chapters.
+    private static final String DOCX_BASE64 = "UEsDBBQAAAAIABMwhV11Nojo7QAAABsCAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbK2RyU7DMBCGX8XytYodOCCEkvTAcgQO5QEsZ5JYeJNnWtq3Z9KUHlCBC0f7X77RTLPeBy92UNCl2MorVUsB0abexbGVb5un6lauu2ZzyICCrRFbORHlO63RThAMqpQhsjKkEgzxs4w6G/tuRtDXdX2jbYoEkSqaO2TXPMBgtp7E456/F2wBj1LcL8aZ1UqTs3fWEOt6F/tvlOpEUJw8enByGVdskPoiYVZ+BpxyL7yH4noQr6bQswns0h+p9LpPdhs4qX6vuTBnGgZn4Zyf23JJFhB5wcGrsxKMi6u/5kA6eMD/n2Lp/cLr47W7T1BLAwQUAAAACAATMIVdNlfe3KIAAAAYAQAACwAAAF9yZWxzLy5yZWxzjc87DsIwDAbgq0TeqQsDQqhpF4TUFZUDRImbRjQPJeF1ezIwUMTAaPv3Z7npHnZmN4rJeMdhXdXAyEmvjNMczsNxtYOubU40i1wSaTIhsbLiEocp57BHTHIiK1LlA7kyGX20IpcyagxCXoQm3NT1FuOnAUuT9YpD7NUa2PAM9I/tx9FIOnh5teTyjxNfiSKLqClzuPuoUL3bVWEB2wYXL7YvUEsDBBQAAAAIABMwhV1WodV4oAAAAAkBAAAcAAAAd29yZC9fcmVscy9kb2N1bWVudC54bWwucmVsc43PzwrCMAwG8FcpubtsHkRk3S4i7CrzAUqXdcP1D00V9/YWvDjw4PEj+X4hdfuyi3hS5Nk7CVVRgiCn/TA7I+HWX3ZHaJv6SotKeYOnObDIFccSppTCCZH1RFZx4QO5PBl9tCrlGA0Gpe/KEO7L8oDx24CtKbpBQuyGCkS/BvrH9uM4azp7/bDk0o8TyGldiLOooqEk4ZOL7AA2NW5+at5QSwMEFAAAAAgAEzCFXVi/cHqqAAAALgEAAA8AAAB3b3JkL3N0eWxlcy54bWyVjssOgjAQRX+lmb0UWBjTUNgZ3esHTKACCX2k01D5e4uiiQsX7mZy7j0zVXPXE5uVp9EaCUWWA1Omtd1oegnXy3F3gKauoqCwTIpYShsSUcIQghOcUzsojZRZp0xiN+s1hrT6nkfrO+dtq4iSTE+8zPM91zga+AhZFGFxSoJDj71HNwDb0LmTcFK4PlI8Cwb1mp9xStdfgBXA64pvjT+t5U9r+W19T1Q/AFBLAwQUAAAACAATMIVd7wunZiUBAABhAgAAEQAAAHdvcmQvZG9jdW1lbnQueG1snZLBTsMwDIZfxcqdptsBoWrtbtNOCMEQ56zx1ookjuK0oW9PG2BcYEJcbEW2P/u3s9m+WQMjBu7J1WJVlALQtaR7d67F82F3cye2zSZVmtrBoosw5zuuUi26GH0lJbcdWsUFeXRz7ETBqjg/w1kmCtoHapF5xlkj12V5K63qnViQR9LT4n02DyG7pzgZhFSNytRij2oZZCVks5GXnGzyIBV71WItfEDGMKJo9iocaQjwiJ5CXIpiLg0fgEu7a4xDh9B9cpJiOA48gTIGEuJrAfe9Q+Cu9wytsgi9A+U0MI7owOApFr+3vaZy/XeVL6hih+F/8nZ0BnJwGJC1moANJdQw88D3hiKDpuQKWLYw10SgUw4u4vM6WoMq/KRRfp1Ufn+X5h1QSwECFAMUAAAACAATMIVddTaI6O0AAAAbAgAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUAxQAAAAIABMwhV02V97cogAAABgBAAALAAAAAAAAAAAAAACAAR4BAABfcmVscy8ucmVsc1BLAQIUAxQAAAAIABMwhV1WodV4oAAAAAkBAAAcAAAAAAAAAAAAAACAAekBAAB3b3JkL19yZWxzL2RvY3VtZW50LnhtbC5yZWxzUEsBAhQDFAAAAAgAEzCFXVi/cHqqAAAALgEAAA8AAAAAAAAAAAAAAIABwwIAAHdvcmQvc3R5bGVzLnhtbFBLAQIUAxQAAAAIABMwhV3vC6dmJQEAAGECAAARAAAAAAAAAAAAAACAAZoDAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAABQAFAEABAADuBAAAAAA=";
+    private static final String DOCX2_BASE64 = "UEsDBBQAAAAIABMwhV11Nojo7QAAABsCAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbK2RyU7DMBCGX8XytYodOCCEkvTAcgQO5QEsZ5JYeJNnWtq3Z9KUHlCBC0f7X77RTLPeBy92UNCl2MorVUsB0abexbGVb5un6lauu2ZzyICCrRFbORHlO63RThAMqpQhsjKkEgzxs4w6G/tuRtDXdX2jbYoEkSqaO2TXPMBgtp7E456/F2wBj1LcL8aZ1UqTs3fWEOt6F/tvlOpEUJw8enByGVdskPoiYVZ+BpxyL7yH4noQr6bQswns0h+p9LpPdhs4qX6vuTBnGgZn4Zyf23JJFhB5wcGrsxKMi6u/5kA6eMD/n2Lp/cLr47W7T1BLAwQUAAAACAATMIVdNlfe3KIAAAAYAQAACwAAAF9yZWxzLy5yZWxzjc87DsIwDAbgq0TeqQsDQqhpF4TUFZUDRImbRjQPJeF1ezIwUMTAaPv3Z7npHnZmN4rJeMdhXdXAyEmvjNMczsNxtYOubU40i1wSaTIhsbLiEocp57BHTHIiK1LlA7kyGX20IpcyagxCXoQm3NT1FuOnAUuT9YpD7NUa2PAM9I/tx9FIOnh5teTyjxNfiSKLqClzuPuoUL3bVWEB2wYXL7YvUEsDBBQAAAAIABMwhV1WodV4oAAAAAkBAAAcAAAAd29yZC9fcmVscy9kb2N1bWVudC54bWwucmVsc43PzwrCMAwG8FcpubtsHkRk3S4i7CrzAUqXdcP1D00V9/YWvDjw4PEj+X4hdfuyi3hS5Nk7CVVRgiCn/TA7I+HWX3ZHaJv6SotKeYOnObDIFccSppTCCZH1RFZx4QO5PBl9tCrlGA0Gpe/KEO7L8oDx24CtKbpBQuyGCkS/BvrH9uM4azp7/bDk0o8TyGldiLOooqEk4ZOL7AA2NW5+at5QSwMEFAAAAAgAEzCFXVi/cHqqAAAALgEAAA8AAAB3b3JkL3N0eWxlcy54bWyVjssOgjAQRX+lmb0UWBjTUNgZ3esHTKACCX2k01D5e4uiiQsX7mZy7j0zVXPXE5uVp9EaCUWWA1Omtd1oegnXy3F3gKauoqCwTIpYShsSUcIQghOcUzsojZRZp0xiN+s1hrT6nkfrO+dtq4iSTE+8zPM91zga+AhZFGFxSoJDj71HNwDb0LmTcFK4PlI8Cwb1mp9xStdfgBXA64pvjT+t5U9r+W19T1Q/AFBLAwQUAAAACAATMIVd+BNdl+8AAACEAQAAEQAAAHdvcmQvZG9jdW1lbnQueG1sfZDBbsMgDIZfxeK+kO4wTVFIb1UPO0xa9gA0cRIkwAi80L79SLZ1l2kXW+D///lMe7w6CyvGZMgrcahqAegHGo2flXjvTw/P4ti1uRlp+HDoGYrepyYrsTCHRso0LOh0qiigL7OJotNcjnGWmeIYIg2YUolzVj7W9ZN02nixRV5ovG097OU17u2NbxYhN6u2SpxRbyAHIbtW3jV72UGaFPSASoSICeOKouvNiNDri8W0OXj3xS/3/a3/As5mXiBrxggmgWZI5grGAy8IjqIvOBW8UP7WTGQt5SIEa5gLuZ62a0/kqz8A5M/W8vdHu09QSwECFAMUAAAACAATMIVddTaI6O0AAAAbAgAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUAxQAAAAIABMwhV02V97cogAAABgBAAALAAAAAAAAAAAAAACAAR4BAABfcmVscy8ucmVsc1BLAQIUAxQAAAAIABMwhV1WodV4oAAAAAkBAAAcAAAAAAAAAAAAAACAAekBAAB3b3JkL19yZWxzL2RvY3VtZW50LnhtbC5yZWxzUEsBAhQDFAAAAAgAEzCFXVi/cHqqAAAALgEAAA8AAAAAAAAAAAAAAIABwwIAAHdvcmQvc3R5bGVzLnhtbFBLAQIUAxQAAAAIABMwhV34E12X7wAAAIQBAAARAAAAAAAAAAAAAACAAZoDAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAABQAFAEABAAC4BAAAAAA=";
+    private static final String EPUB_BASE64 = "UEsDBBQAAAAAAAAAIQBvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACAATMIVdVE+LAZgAAADaAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxVjk0OwiAQha9C2JoW3RKgiYlrTTwBpVMlhRkC1OjtJS6q7l7yfr6nhmcM7AG5eELND/2eD0Y5wmo9Qv53WMti0XzNKMkWXyTaCEVWJykBTuTWCFjlJya3EW5UJqqzD1C+ks1rCF2y9a75+XS8XMVItPSUZs4iTN529ZVAc5tS8M7W9kIQjKm0jlvsDXYNw4VR4mdcbFDzBlBLAwQUAAAACAATMIVdBrd0hSoBAAA1AgAADgAAAE9FQlBTL2Jvb2sub3BmlZJBc4MgEIX/CsO1o8T20I6j5NY/kLQ9E1l1pwoU15j8+yLGmB57hPfex9sdiv2l79gZ/IDWlDxLd5yBqaxG05T84/ievPG9LJyqvlUDLJjNUPKWyOVCTNOUonZ1an0jnne7V2FdzTfay0wbDf6MkKAGQ1gj+JKj5rLogZRWpBZmrqs71o2+i0hdCeigD8FBZGkmQkpX+UZiqBfY6E1OMFA+tNZTcrbXULYQf8wxS0gdyGML7DA72efmXKTZVHlQZL08qJ59eSTw0bBez5ZOmWYMSQkmavdzIda5woTKYB1aySIw+lhWcdZ6qEtuDaSXlvqOsx40qoSuDoLuXIeVorA+EeWnsB0uHginlUCT/RdBbHUGhwYWZkAFbASq9Z2Hu1NM3vzi9gvkL1BLAwQUAAAACAATMIVd8k8+RKsAAADtAAAADwAAAE9FQlBTL29uZS54aHRtbFXOTQ6CMBAF4KtMureVuBFTyk4PIB6g2OEn1hZhsHB7h7By+V6+zBtdLm8PXxynPoZCZPIoAMMzuj60hXhU18NZlEZ3xIplmArREQ0XpVJKMp1kHFuV5Xmuls0Ipmid0dSTR3NHIj4EcSat9kqrHdTRrYyzf8NZD6bqEOpoCTw2BMTpM9sVuHA2BQm32fsJmuh9TOigJxjstMN6RPtKlnCUWg28tu+o7TnzA1BLAwQUAAAACAATMIVdPEUtqK0AAADuAAAADwAAAE9FQlBTL3R3by54aHRtbFWOMQ6DMAxFr2Jlb1LUpVQhlTp07UIPEIiBSNRBSdTA7WvE1PH7Pftb39fPDF+MyQdqRCXPApD64DyNjXi3z9NV3I2eMltsUmrElPNyU6qUIstFhjiqqq5rte6OYBWtMzr7PKN5LUhQbMao1THR6uBdcBu71Z/CUS/msQGFQJAnhD7YlBknsJw9wRhxg9kTSmh3HrFAmmxEB13ky2DJ8dYwIEqtFu47mtT+nfkBUEsBAhQDFAAAAAAAAAAhAG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAIABAAAAAG1pbWV0eXBlUEsBAhQDFAAAAAgAEzCFXVRPiwGYAAAA2gAAABYAAAAAAAAAAAAAAIABOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAMUAAAACAATMIVdBrd0hSoBAAA1AgAADgAAAAAAAAAAAAAAgAEGAQAAT0VCUFMvYm9vay5vcGZQSwECFAMUAAAACAATMIVd8k8+RKsAAADtAAAADwAAAAAAAAAAAAAAgAFcAgAAT0VCUFMvb25lLnhodG1sUEsBAhQDFAAAAAgAEzCFXTxFLaitAAAA7gAAAA8AAAAAAAAAAAAAAIABNAMAAE9FQlBTL3R3by54aHRtbFBLBQYAAAAABQAFADABAAAOBAAAAAA=";
 
     @Rule
     public GrantPermissionRule notifications = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS);
@@ -173,6 +178,18 @@ public class AppFlowTest {
             System.out.println("READALOUD device: " + dev);
             assertTrue(dev.contains("cores"));
             System.out.println("READALOUD webview: " + eval("return navigator.userAgent"));
+
+            // ---- the very first start: a short tour, which can be skipped ----
+            String tour = waitFor("the first-time tour", "(function(){var d=document.querySelector('dialog.tour-dialog[open]');return d&&d.querySelector('h2').textContent})()", 20_000);
+            assertEquals("Welcome to ReadAloud", tour);
+            String welcome = decode(eval("return document.querySelector('dialog.tour-dialog .tour-text').innerText"));
+            assertTrue(welcome, welcome.contains("stays on this tablet"));
+            click(".tour-next");
+            assertEquals("\"Add something to read\"", eval("return document.querySelector('dialog.tour-dialog h2').textContent"));
+            click(".tour-skip");
+            waitFor("the tour to close", "!document.querySelector('dialog.tour-dialog')", 5_000);
+            String firstScreen = decode(eval("return document.querySelector('.empty')?document.querySelector('.empty').innerText:''"));
+            assertTrue(firstScreen, firstScreen.contains("Tap “Add”"));
 
             // ---- add a PDF ----
             addPdf(PDF_BASE64, "apptest.pdf");
@@ -1144,6 +1161,307 @@ public class AppFlowTest {
             String again = waitFor("the summary dialog again", "[].map.call(document.querySelectorAll('.summary-dialog .chip[aria-pressed=true]'),function(c){return c.textContent}).join(' + ')", 10_000);
             assertEquals("Plain text + By page", again);
             for (Uri u : new Uri[] {docx, pdfUri, txtUri}) cr.delete(u, null, null);
+        }
+    }
+
+    /** A very small website on the tablet itself, standing in for a news site. */
+    private static final class TinySite implements AutoCloseable {
+        private final java.net.ServerSocket server;
+        private final java.util.Map<String, String> pages = new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.List<String> requests = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+
+        TinySite() throws java.io.IOException {
+            server = new java.net.ServerSocket(0, 20, java.net.InetAddress.getByName("127.0.0.1"));
+            Thread t = new Thread(this::serve, "tiny-site");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        void page(String path, String html) {
+            pages.put(path, html);
+        }
+
+        String url(String path) {
+            return "http://127.0.0.1:" + server.getLocalPort() + path;
+        }
+
+        private void serve() {
+            while (!server.isClosed()) {
+                try (java.net.Socket s = server.accept()) {
+                    s.setSoTimeout(10_000);
+                    java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), java.nio.charset.StandardCharsets.ISO_8859_1));
+                    String first = in.readLine();
+                    if (first == null) continue;
+                    String line;
+                    while ((line = in.readLine()) != null && !line.isEmpty()) {
+                        // the headers are not needed
+                    }
+                    String[] parts = first.split(" ");
+                    String path = parts.length > 1 ? parts[1] : "/";
+                    requests.add(parts[0] + " " + path);
+                    String html = pages.get(path);
+                    byte[] body = (html != null ? html : "<html><body><h1>Not found</h1></body></html>").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    String head = "HTTP/1.1 " + (html != null ? "200 OK" : "404 Not Found") + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n";
+                    java.io.OutputStream out = s.getOutputStream();
+                    out.write(head.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+                    if (!"HEAD".equals(parts[0])) out.write(body);
+                    out.flush();
+                } catch (java.io.IOException e) {
+                    // the site was closed, or a visitor went away
+                }
+            }
+        }
+
+        @Override
+        public void close() throws java.io.IOException {
+            server.close();
+        }
+    }
+
+    /** Hands files to the app as if they had been chosen with "Add" › "Files". Each is {base64, name, type}. */
+    private void addFiles(String[]... files) throws Exception {
+        StringBuilder js = new StringBuilder("var dt=new DataTransfer();function f(b64,name,type){var b=atob(b64);var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);dt.items.add(new File([u],name,{type:type}));}");
+        for (String[] f : files) js.append("f('").append(f[0]).append("',").append(quote(f[1])).append(",").append(quote(f[2])).append(");");
+        js.append("var inp=document.querySelector('input[type=file]');inp.files=dt.files;inp.dispatchEvent(new Event('change'));return 'ok';");
+        assertEquals("\"ok\"", eval(js.toString()));
+    }
+
+    /** The address under which another app would hand over a file kept in the app's cache (as Android's file sharing does). */
+    private static Uri shared(android.content.Context ctx, java.io.File file) {
+        return new Uri.Builder().scheme("content").authority(ctx.getPackageName() + ".fileprovider")
+            .appendPath("my_cache_images").appendPath(file.getParentFile().getName()).appendPath(file.getName()).build();
+    }
+
+    private static java.io.File write(java.io.File dir, String name, byte[] data) throws Exception {
+        java.io.File f = new java.io.File(dir, name);
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+            out.write(data);
+        }
+        return f;
+    }
+
+    private static final String DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    /** What is open in the reader: its title, then its paragraphs. Null while no document is showing as text. */
+    private static final String READING = "(function(){if(!/^#\\/read\\//.test(location.hash))return null;var t=document.querySelector('.doc-title'),x=document.querySelector('.reader-text');"
+        + "return t&&x&&x.querySelector('.s')?t.textContent+' :: '+[].map.call(x.querySelectorAll('p'),function(p){return p.textContent.replace(/\\s+/g,' ').trim()}).join(' '):null})()";
+    private static final String CARD_KINDS = "[].map.call(document.querySelectorAll('.grid .card'),function(c){var k=c.querySelector('.badge.kind');return c.querySelector('.card-title').textContent+'='+(k?k.textContent:'PDF')}).join(' | ')";
+    private static final String TOASTS = "[].map.call(document.querySelectorAll('.toast'),function(t){return t.textContent}).join(' | ')";
+
+    private void toLibrary() throws Exception {
+        eval("location.hash='#/';return 1;");
+        waitFor("the library", "!/^#\\/read\\//.test(location.hash) && document.querySelector('.add-btn') && document.querySelectorAll('.grid .card').length>0", 30_000);
+    }
+
+    private void chooseToAdd(String what) throws Exception {
+        click(".add-btn");
+        waitFor("the Add menu", "document.querySelector('.add-menu .add-row[data-add=" + what + "]')", 10_000);
+        click(".add-menu .add-row[data-add=" + what + "]");
+    }
+
+    @Test
+    public void i_moreSources_wordEbookTextAndWebArticles_sharingFromOtherApps_andScannedPages() throws Exception {
+        android.content.Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String pkg = ctx.getPackageName();
+        android.content.pm.PackageManager pm = ctx.getPackageManager();
+
+        // ---- Android offers ReadAloud for the right kinds of file, and only for those ----
+        Uri some = Uri.parse("content://com.example.files/document/1");
+        int byDefault = android.content.pm.PackageManager.MATCH_DEFAULT_ONLY;
+        for (String type : new String[] {"application/pdf", "application/epub+zip", DOCX_MIME, "text/plain", "text/markdown", "text/html"}) {
+            assertEquals("“Open with” for " + type, 1, pm.queryIntentActivities(new Intent(Intent.ACTION_VIEW).setDataAndType(some, type).setPackage(pkg), byDefault).size());
+            assertEquals("“Share” for " + type, 1, pm.queryIntentActivities(new Intent(Intent.ACTION_SEND).setType(type).setPackage(pkg), byDefault).size());
+        }
+        for (String type : new String[] {"image/jpeg", "image/png"}) {
+            assertEquals("“Share” for " + type, 1, pm.queryIntentActivities(new Intent(Intent.ACTION_SEND).setType(type).setPackage(pkg), byDefault).size());
+            assertEquals("“Share” of several " + type, 1, pm.queryIntentActivities(new Intent(Intent.ACTION_SEND_MULTIPLE).setType(type).setPackage(pkg), byDefault).size());
+            assertEquals("pictures are not opened with ReadAloud: " + type, 0, pm.queryIntentActivities(new Intent(Intent.ACTION_VIEW).setDataAndType(some, type).setPackage(pkg), byDefault).size());
+        }
+        assertEquals("“Share” of several PDFs", 1, pm.queryIntentActivities(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("application/pdf").setPackage(pkg), byDefault).size());
+        assertEquals("videos are not for ReadAloud", 0, pm.queryIntentActivities(new Intent(Intent.ACTION_VIEW).setDataAndType(some, "video/mp4").setPackage(pkg), byDefault).size());
+        assertEquals("nor are spreadsheets", 0, pm.queryIntentActivities(new Intent(Intent.ACTION_SEND).setType("application/vnd.ms-excel").setPackage(pkg), byDefault).size());
+        assertEquals("a bare file path is not accepted", 0, pm.queryIntentActivities(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("file:///sdcard/x.pdf"), "application/pdf").setPackage(pkg), byDefault).size());
+        System.out.println("READALOUD camera app for “Scan pages”: " + pm.resolveActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), 0));
+        assertEquals("the app itself asks for no camera permission", android.content.pm.PackageManager.PERMISSION_DENIED, ctx.checkSelfPermission(Manifest.permission.CAMERA));
+
+        java.io.File dir = new java.io.File(ctx.getCacheDir(), "sharetest");
+        dir.mkdirs();
+        try (TinySite site = new TinySite()) {
+            site.page("/news/harbour-plan", "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>A new plan for the harbour | The Quay Gazette</title><meta property=\"og:site_name\" content=\"The Quay Gazette\"></head>"
+                + "<body><header><nav><a href=\"/\">Home</a> <a href=\"/sport\">Sport pages</a> <a href=\"/weather\">Weather</a></nav></header><main><article><h1>A new plan for the harbour</h1>"
+                + "<p>The council agreed on Monday to rebuild the old east quay. Work will start in spring and should take two years. The café on the pier stays open while the builders are there.</p>"
+                + "<h2>What it will cost</h2><p>The first stage is paid for by the port itself. The second stage needs a loan, and the council will vote on that in June. Nobody expects the vote to be close.</p></article></main>"
+                + "<aside>Subscribe to our newsletter for daily harbour news.</aside><footer>Copyright The Quay Gazette</footer></body></html>");
+            site.page("/news/ferry", "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>The night ferry returns</title></head><body><nav><a href=\"/\">Home</a> <a href=\"/sport\">Sport pages</a></nav>"
+                + "<article><h1>The night ferry returns</h1><p>After three winters without it, the night ferry sails again from Friday. It leaves the island at nine and is back before midnight. Tickets cost the same as during the day.</p>"
+                + "<p>The harbour master says the new boat is quieter than the old one. People living near the quay had asked for that for years.</p></article><footer>Copyright The Quay Gazette</footer></body></html>");
+
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+                waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+                waitFor("the documents of the earlier tests", "document.querySelectorAll('.grid .card').length>=3", 60_000);
+                // Small documents are added one after another here; their audio is prepared gently so the tablet stays quick.
+                eval("window.Capacitor.Plugins.ReadAloudPrep.setEffort({effort:'gentle',onlyCharging:false});return 1;");
+                Thread.sleep(1500);
+                assertNull("the tour is shown only once", nullIfJsonNull(eval("return document.querySelector('dialog.tour-dialog')?1:null")));
+
+                // ---- the tour can be opened again from the "?" button ----
+                click("button[aria-label='How ReadAloud works']");
+                String step = "(function(){var d=document.querySelector('dialog.tour-dialog[open]');return d&&d.querySelector('h2').textContent+' ['+d.querySelector('.tour-count').textContent+'] '+d.querySelector('.tour-next').textContent})()";
+                assertEquals("Welcome to ReadAloud [1 of 5] Next", waitFor("the tour", step, 10_000));
+                StringBuilder steps = new StringBuilder();
+                for (int n = 0; n < 4; n++) {
+                    click(".tour-next");
+                    steps.append(decode(eval("return " + step))).append(" / ");
+                }
+                System.out.println("READALOUD tour: " + steps);
+                assertTrue(steps.toString(), steps.toString().contains("Add something to read [2 of 5] Next / Listen [3 of 5] Next / Highlight and take notes [4 of 5] Next / Make it yours, and keep it safe [5 of 5] Start reading"));
+                click(".tour-next");
+                waitFor("the tour to close", "!document.querySelector('dialog.tour-dialog')", 5_000);
+
+                // ---- "Add" offers four ways; pasted text becomes a document ----
+                click(".add-btn");
+                String rows = waitFor("the Add menu", "(function(){var r=document.querySelectorAll('.add-menu .add-row');return r.length&&[].map.call(r,function(x){return x.getAttribute('data-add')+'='+x.querySelector('strong').textContent}).join(' | ')})()", 10_000);
+                assertEquals("files=Files from this tablet | web=Web article | paste=Paste text | scan=Scan pages", rows);
+                click(".add-menu .add-row[data-add=paste]");
+                waitFor("the box for the text", "document.querySelector('.paste-dialog .paste-area')", 10_000);
+                eval("var a=document.querySelector('.paste-area');a.value='The roof repair was approved. Work starts next week and takes ten days.\\n\\nThe treasurer reported a small surplus for the third year running.'"
+                    + ";a.dispatchEvent(new Event('input'));document.querySelector('.paste-title').value='Minutes of Monday';return 1;");
+                assertEquals("\"24 words\"", eval("return document.querySelector('.paste-count').textContent"));
+                eval("document.querySelector('.paste-dialog').requestSubmit();return 1;");
+                String pasted = waitFor("the pasted text to open", READING, 60_000);
+                System.out.println("READALOUD pasted: " + pasted);
+                assertEquals("Minutes of Monday :: The roof repair was approved. Work starts next week and takes ten days. The treasurer reported a small surplus for the third year running.", pasted);
+                assertNull("a document without pages has no page view", nullIfJsonNull(eval("return document.querySelector('.topbar [aria-label^=\"Switch\"]')?1:null")));
+
+                // ---- a Word file and an e-book, chosen together ----
+                toLibrary();
+                addFiles(new String[] {DOCX_BASE64, "Harbour_report.docx", ""}, new String[] {EPUB_BASE64, "voyage.epub", "application/epub+zip"});
+                String both = waitFor("both documents", "(function(){var t=" + TOASTS + ";return /2 documents added/.test(t)&&t})()", 90_000);
+                System.out.println("READALOUD added together: " + both);
+                String kinds = waitFor("their cards", "(function(){var k=" + CARD_KINDS + ";return /Harbour report=/.test(k)&&/The Short Voyage=/.test(k)&&k})()", 20_000);
+                System.out.println("READALOUD library: " + kinds);
+                assertTrue(kinds, kinds.contains("Harbour report=Word") && kinds.contains("The Short Voyage=E-book") && kinds.contains("Minutes of Monday=Text") && kinds.contains("App Test Memo=PDF"));
+                String book = "[].filter.call(document.querySelectorAll('.grid .card'),function(c){return c.querySelector('.card-title').textContent==='The Short Voyage'})[0]";
+                String bookCard = waitFor("the e-book's card", book + "&&" + book + ".querySelector('.card-meta').textContent", 10_000);
+                assertTrue("one page per chapter: " + bookCard, bookCard.startsWith("2 pages"));
+
+                // ---- the Word file reads as text with its headings, and is read aloud ----
+                eval("[].filter.call(document.querySelectorAll('.grid .card'),function(c){return c.querySelector('.card-title').textContent==='Harbour report'})[0].querySelector('.card-title').click();return 1;");
+                String word = waitFor("the Word document", READING, 60_000);
+                System.out.println("READALOUD Word: " + word);
+                assertEquals("Harbour report :: Harbour Report The harbour was busy all week. Nine ships came in and seven left. Weather Fog on Tuesday slowed the pilots down. The rest of the week was clear.", word);
+                assertEquals("\"Harbour Report | Weather\"", eval("return [].map.call(document.querySelectorAll('.reader-text p.hd'),function(p){return p.textContent}).join(' | ')"));
+                assertNull("no page view for a Word file", nullIfJsonNull(eval("return document.querySelector('.topbar [aria-label^=\"Switch\"]')?1:null")));
+                click(".topbar [aria-label^='Go to']");
+                String chapters = waitFor("its chapters", "(function(){var n=document.querySelectorAll('.nav .nav-item');return n.length&&[].map.call(n,function(x){return x.textContent}).join(' | ')})()", 30_000);
+                System.out.println("READALOUD Word chapters: " + chapters);
+                assertTrue(chapters, chapters.contains("Harbour Report") && chapters.contains("Weather"));
+                click(".topbar [aria-label^='Go to']");
+                click(".play-btn");
+                waitFor("reading aloud to start", "document.querySelector('.play-btn').getAttribute('aria-label')==='Pause'", 30_000);
+                waitFor("the reading to move on", "Number(document.querySelector('.seek').value) >= 1", 240_000);
+                assertNull("no error banner", nullIfJsonNull(eval("var a=document.querySelector('.player-alert');return a?a.textContent:null;")));
+                click(".play-btn");
+
+                // ---- a web article: something that is no address is explained, a real page is fetched without its menus ----
+                toLibrary();
+                chooseToAdd("web");
+                waitFor("the address box", "document.querySelector('.web-dialog .web-url')", 10_000);
+                eval("document.querySelector('.web-url').value='not an address';document.querySelector('.web-dialog').requestSubmit();return 1;");
+                String wrong = waitFor("the explanation", "(function(){var p=document.querySelector('.web-problem');return p&&!p.hidden&&p.textContent})()", 5_000);
+                assertTrue(wrong, wrong.contains("does not look like a web address"));
+                eval("document.querySelector('.web-url').value=" + quote(site.url("/news/harbour-plan")) + ";document.querySelector('.web-dialog').requestSubmit();return 1;");
+                String article = waitFor("the article to open", READING, 90_000);
+                System.out.println("READALOUD article: " + article);
+                System.out.println("READALOUD the site was asked: " + site.requests);
+                assertTrue(article, article.startsWith("A new plan for the harbour :: A new plan for the harbour The council agreed") && article.contains("The café on the pier stays open")
+                    && article.contains("What it will cost") && article.contains("Nobody expects the vote to be close."));
+                assertFalse("menus and adverts are left out: " + article, article.contains("Sport pages") || article.contains("Subscribe") || article.contains("Copyright"));
+                assertTrue("the page was fetched from the site: " + site.requests, site.requests.contains("GET /news/harbour-plan"));
+                assertEquals("\"A new plan for the harbour | What it will cost\"", eval("return [].map.call(document.querySelectorAll('.reader-text p.hd'),function(p){return p.textContent}).join(' | ')"));
+                toLibrary();
+                String withArticle = decode(eval("return " + CARD_KINDS));
+                assertTrue(withArticle, withArticle.contains("A new plan for the harbour=Web article"));
+
+                // ---- a page that does not exist is explained ----
+                chooseToAdd("web");
+                waitFor("the address box", "document.querySelector('.web-dialog .web-url')", 10_000);
+                eval("document.querySelector('.web-url').value=" + quote(site.url("/news/gone")) + ";document.querySelector('.web-dialog').requestSubmit();return 1;");
+                String gone = waitFor("the reason", "(function(){var d=document.querySelector('dialog[open] h2');return d&&/could not be added/.test(d.textContent)&&d.parentNode.querySelector('p').textContent})()", 60_000);
+                System.out.println("READALOUD missing page: " + gone);
+                assertTrue(gone, gone.contains("That page was not found"));
+                click("dialog[open] .btn.primary");
+
+                // ---- "Share" from a browser: the page's address arrives, the article is fetched and opened ----
+                ctx.startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "The night ferry returns " + site.url("/news/ferry"))
+                    .putExtra(Intent.EXTRA_SUBJECT, "The night ferry returns").setClass(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                String ferry = waitFor("the shared page to open", "(function(){var r=" + READING + ";return r&&/ferry/.test(r)&&r})()", 90_000);
+                System.out.println("READALOUD shared page: " + ferry);
+                assertTrue(ferry, ferry.startsWith("The night ferry returns :: ") && ferry.contains("People living near the quay had asked for that for years.") && !ferry.contains("Sport pages"));
+
+                // ---- "Share" of a Word file while a document is open: the app goes to the library, adds it and opens it ----
+                java.io.File tide = write(dir, "Tide tables.docx", android.util.Base64.decode(DOCX2_BASE64, android.util.Base64.DEFAULT));
+                ctx.startActivity(new Intent(Intent.ACTION_SEND).setType(DOCX_MIME).putExtra(Intent.EXTRA_STREAM, shared(ctx, tide))
+                    .setClass(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                String tides = waitFor("the shared Word file to open", "(function(){var r=" + READING + ";return r&&/Tide/.test(r)&&r})()", 90_000);
+                System.out.println("READALOUD shared file: " + tides);
+                assertTrue(tides, tides.startsWith("Tide tables :: Tide Tables High water is at six in the morning."));
+
+                // ---- several files shared at once are all added ----
+                java.util.ArrayList<Uri> two = new java.util.ArrayList<>();
+                two.add(shared(ctx, write(dir, "Shopping list.txt", "Bread and butter.\n\nTwo litres of milk.".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                two.add(shared(ctx, write(dir, "Packing list.txt", "Boots and a warm coat.\n\nThe blue umbrella.".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                ctx.startActivity(new Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/plain").putParcelableArrayListExtra(Intent.EXTRA_STREAM, two)
+                    .setClass(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                String lists = waitFor("both shared files", "(function(){if(/^#\\/read\\//.test(location.hash))return null;var k=" + CARD_KINDS + ";return /Shopping list=Text/.test(k)&&/Packing list=Text/.test(k)&&k})()", 90_000);
+                System.out.println("READALOUD after sharing: " + lists);
+                assertTrue(lists, lists.contains("Tide tables=Word") && lists.contains("The night ferry returns=Web article"));
+                // The copies made for handing over are removed again.
+                java.io.File incoming = new java.io.File(ctx.getCacheDir(), "incoming");
+                long until = System.currentTimeMillis() + 15_000;
+                while (incoming.list() != null && incoming.list().length > 0 && System.currentTimeMillis() < until) Thread.sleep(300);
+                assertEquals("no copies are left behind", 0, incoming.list() == null ? 0 : incoming.list().length);
+            }
+
+            // ---- "Open with ReadAloud" while the app is not running: it starts and opens the file ----
+            java.io.File letter = write(dir, "Letter from the board.md", "# Letter from the board\n\nDear members, the **spring meeting** is on the first Friday of May.\n\n- Bring your badge\n- Doors open at six\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(shared(ctx, letter), "text/markdown").setClass(ctx, MainActivity.class).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(open)) {
+                String opened = waitFor("the file to open in the newly started app", "(function(){var r=" + READING + ";return r&&/Letter/.test(r)&&r})()", 120_000);
+                System.out.println("READALOUD opened with: " + opened);
+                assertTrue(opened, opened.startsWith("Letter from the board :: Letter from the board Dear members, the spring meeting is on the first Friday of May. • Bring your badge • Doors open at six"));
+
+                // ---- "Scan pages": a picture of a page becomes a document whose text is recognised ----
+                toLibrary();
+                eval("window.Capacitor.Plugins.ReadAloudPrep.setEffort({effort:'gentle',onlyCharging:false});return 1;");
+                chooseToAdd("scan");
+                String scan = waitFor("the scan dialog", "(function(){var d=document.querySelector('.scan-dialog');return d&&[].map.call(d.querySelectorAll('.scan-buttons .btn'),function(b){return b.textContent}).join(' | ')})()", 10_000);
+                assertEquals("Take a photo | Choose pictures", scan);
+                assertEquals("the camera button asks the tablet's camera app for a photo", "\"image/* environment\"", eval("var c=document.querySelector('.scan-camera');return c.accept+' '+c.getAttribute('capture')"));
+                // (the emulator has no camera: a page is drawn and handed over as if chosen from the gallery)
+                eval("var c=document.createElement('canvas');c.width=1500;c.height=1000;var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1500,1000);x.fillStyle='#111';x.font='52px sans-serif';"
+                    + "['The night ferry leaves at nine.','Tickets are sold at the green kiosk.','Children travel free on Sundays.'].forEach(function(l,i){x.fillText(l,110,200+i*130)});"
+                    + "c.toBlob(function(b){var dt=new DataTransfer();dt.items.add(new File([b],'page.jpg',{type:'image/jpeg'}));var inp=document.querySelector('.scan-gallery');inp.files=dt.files;inp.dispatchEvent(new Event('change'));},'image/jpeg',0.92);return 1;");
+                waitFor("the page in the list", "document.querySelectorAll('.scan-dialog .scan-page img').length===1", 20_000);
+                eval("document.querySelector('.scan-title').value='Ferry notice';return 1;");
+                click(".scan-dialog .dialog-actions .btn.primary");
+                waitFor("the text of the picture to be read", "/^#\\/read\\//.test(location.hash) && document.querySelector('.doc-title') && document.querySelector('.doc-title').textContent==='Ferry notice' && document.querySelector('.reader-text .s, .pv-page')", 420_000);
+                // (a scan is a PDF: it may open showing its pages; the recognised text is on the text view)
+                eval("if(!document.querySelector('.reader-text')){var b=document.querySelector('.topbar [aria-label=\"Switch to text view\"]');if(b)b.click();}return 1;");
+                String ocr = waitFor("the recognised text", "(function(){var r=" + READING + ";return r&&/Ferry notice ::/.test(r)&&r})()", 30_000);
+                System.out.println("READALOUD scanned: " + ocr);
+                String low = ocr.toLowerCase(java.util.Locale.ROOT);
+                assertTrue(ocr, low.contains("ferry leaves at nine") && low.contains("green kiosk") && low.contains("sundays"));
+                assertNotNull("a scan keeps its pages: it has a page view", nullIfJsonNull(eval("return document.querySelector('.topbar [aria-label^=\"Switch\"]')?1:null")));
+                toLibrary();
+                String scanned = "[].filter.call(document.querySelectorAll('.grid .card'),function(c){return c.querySelector('.card-title').textContent==='Ferry notice'})[0]";
+                String scanCard = waitFor("the scan's card", scanned + "&&" + scanned + ".querySelector('.card-meta').textContent", 10_000);
+                assertTrue(scanCard, scanCard.startsWith("1 page") && scanCard.contains("OCR"));
+                eval("window.Capacitor.Plugins.ReadAloudPrep.setEffort({effort:'balanced',onlyCharging:false});return 1;");
+            }
+        } finally {
+            java.io.File[] left = dir.listFiles();
+            if (left != null) for (java.io.File f : left) f.delete();
+            dir.delete();
         }
     }
 

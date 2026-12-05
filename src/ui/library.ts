@@ -1,8 +1,14 @@
 import { deleteDoc, listDocs, updateDoc } from '../db';
-import { importPdf, reextract } from '../importer';
+import { importFile, importFromWeb, importPictures, importText, kindOfFile, reextract, sniffKind, SourceError, whyNot, type FileKind, type ImportOutcome } from '../importer';
 import type { ExtractProgress } from '../extract';
-import type { DocMeta } from '../types';
+import { setIncomingConsumer, type Incoming } from '../incoming';
+import { KIND_LABEL } from '../sources/kinds';
+import { cleanUrl } from '../sources/web';
+import { sourceOf, type DocMeta } from '../types';
+import { addMenu, pasteDialog, scanDialog, webDialog } from './add';
 import { confirmDialog, menu, openDialog, promptDialog } from './dialogs';
+import { maybeShowTour, showTour } from './tour';
+import { updateBanner } from './update';
 import { h, icon, relativeTime, toast } from './dom';
 import { isApp } from '../platform';
 import { preparer, formatEta, type PrepStatus } from '../tts/preparer';
@@ -90,9 +96,17 @@ async function renderPrep(el: HTMLElement, docId: string, st?: PrepStatus) {
 }
 
 export async function renderLibrary(root: HTMLElement) {
-  const fileInput = h('input', { type: 'file', accept: 'application/pdf,.pdf', multiple: true, hidden: true });
-  const addBtn = h('button', { class: 'btn primary big', type: 'button' }, icon('plus'), 'Add PDF');
-  addBtn.onclick = () => fileInput.click();
+  const fileInput = h('input', { type: 'file', accept: ACCEPT, multiple: true, hidden: true });
+  const addBtn = h('button', { class: 'btn primary big add-btn', type: 'button' }, icon('plus'), 'Add');
+  addBtn.onclick = async () => {
+    const choice = await addMenu();
+    if (choice === 'files') fileInput.click();
+    else if (choice === 'paste') addPasted();
+    else if (choice === 'web') addFromWeb();
+    else if (choice === 'scan') addScan();
+  };
+  const helpBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'How ReadAloud works', title: 'How ReadAloud works' }, icon('help'));
+  helpBtn.onclick = () => showTour();
 
   const prepBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Audio preparation settings', title: 'Audio preparation' }, icon('settings'));
   prepBtn.onclick = () => openPrepSettings();
@@ -119,6 +133,7 @@ export async function renderLibrary(root: HTMLElement) {
     h('header', { class: 'topbar' },
       h('h1', { class: 'brand' }, icon('book'), 'ReadAloud'),
       h('div', { class: 'spacer' }),
+      helpBtn,
       prepBtn,
       storageBtn,
       isApp ? null : h('a', {
@@ -128,7 +143,7 @@ export async function renderLibrary(root: HTMLElement) {
       addBtn,
       fileInput,
     ),
-    h('main', { class: 'library' }, status, tools, chips, resume, heading, grid),
+    h('main', { class: 'library' }, updateBanner(), status, tools, chips, resume, heading, grid),
   );
 
   let all: DocMeta[] = [];
@@ -169,7 +184,7 @@ export async function renderLibrary(root: HTMLElement) {
         h('div', { class: 'empty' },
           icon('book'),
           h('h2', {}, 'Your library is empty'),
-          h('p', {}, 'Tap “Add PDF” to choose a document from your tablet. It is stored only on this device.'),
+          h('p', {}, 'Tap “Add” to bring in a PDF, a Word file, an e-book, a web article, text you copied, or photos of pages. Everything is stored only on this device.'),
           h('p', {}, 'Used ReadAloud before and kept a backup?'),
           restore,
         ),
@@ -391,6 +406,7 @@ export async function renderLibrary(root: HTMLElement) {
         { label: 'Prepare audio now', icon: icon('voice'), action: () => preparer.start(d.id) },
         { label: 'Delete prepared audio', icon: icon('trash'), action: () => clearAudio(d) },
         { label: 'Redo text extraction', icon: icon('refresh'), action: () => redo(d) },
+        ...(d.url ? [{ label: 'Open the web page', icon: icon('globe'), action: () => { window.open(d.url, '_blank', 'noopener'); } }] : []),
         { label: 'Delete', icon: icon('trash'), danger: true, action: () => remove(d) },
       ]);
     };
@@ -408,6 +424,7 @@ export async function renderLibrary(root: HTMLElement) {
         h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, d.title), moreBtn),
         h('div', { class: 'card-meta' },
           `${d.pageCount} page${d.pageCount === 1 ? '' : 's'}`,
+          sourceOf(d) !== 'pdf' ? h('span', { class: 'badge kind' }, KIND_LABEL[sourceOf(d)]) : null,
           d.ocrPages > 0 ? h('span', { class: 'badge' }, 'OCR') : null,
           d.folder ? h('span', { class: 'badge folder' }, icon('folder'), d.folder) : null,
         ),
@@ -448,12 +465,13 @@ export async function renderLibrary(root: HTMLElement) {
   }
 
   /** Shows the progress panel; returns callbacks for the extractor. */
-  function progressPanel(title: string) {
+  function progressPanel(title: string, batch = '') {
     status.hidden = false;
+    const head = h('div', { class: 'import-batch', hidden: !batch }, batch);
     const msg = h('div', { class: 'import-msg' }, title);
     const note = h('div', { class: 'import-note', hidden: true });
     const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
-    status.replaceChildren(msg, h('div', { class: 'progress big' }, bar), note);
+    status.replaceChildren(head, msg, h('div', { class: 'progress big' }, bar), note);
     return {
       onProgress: (p: ExtractProgress) => {
         msg.textContent = p.message;
@@ -462,8 +480,10 @@ export async function renderLibrary(root: HTMLElement) {
       },
       onOcrNeeded: (n: number) => {
         note.hidden = false;
-        note.textContent = `This PDF has ${n} scanned page${n === 1 ? '' : 's'} without a text layer. ReadAloud is recognising the text (OCR). This is slower — roughly 5–20 seconds per page. Please keep this screen open.`;
+        note.textContent = `${n === 1 ? 'One page is a picture' : `${n} pages are pictures`} without text that can be selected. ReadAloud is recognising the text (OCR). This is slower — roughly 5–20 seconds per page. Please keep this screen open.`;
       },
+      /** For work without steps to count (fetching a page): the bar moves to show something is happening. */
+      busy: () => { bar.style.width = '100%'; bar.classList.add('busy'); },
     };
   }
 
@@ -485,42 +505,167 @@ export async function renderLibrary(root: HTMLElement) {
     refresh();
   }
 
-  async function handleFiles(files: File[]) {
-    const pdfs = files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-    // A backup file dropped here is restored.
-    const backup = files.find((f) => /\.zip$/i.test(f.name) || f.type === 'application/zip' || f.type === 'application/x-zip-compressed');
-    if (backup && pdfs.length === 0) {
+  // ----- adding documents -----
+
+  type Panel = ReturnType<typeof progressPanel>;
+  interface Job { name: string; run(ui: Panel): Promise<ImportOutcome> }
+  interface Done { name: string; outcome?: ImportOutcome; problem?: string }
+
+  function problemOf(err: unknown): string {
+    if (err instanceof SourceError) return err.message;
+    if (err instanceof Error && /password/i.test(err.message)) return 'It is password-protected.';
+    return 'It could not be read.';
+  }
+
+  /** One thing after another, so two imports never run at the same time (a share can arrive while files are being added). */
+  let queue: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const next = queue.then(work, work);
+    queue = next.catch(() => {});
+    return next;
+  }
+
+  /** Does the jobs with the progress panel, then says what happened. `open`: go straight into the document when there is exactly one. */
+  function runJobs(jobs: Job[], refused: Done[] = [], open = false): Promise<Done[]> {
+    return inTurn(async () => {
+      const done: Done[] = [...refused];
+      addBtn.disabled = true;
+      for (const [i, job] of jobs.entries()) {
+        const ui = progressPanel(`Opening “${job.name}”…`, jobs.length > 1 ? `Document ${i + 1} of ${jobs.length}` : '');
+        try {
+          const outcome = await job.run(ui);
+          done.push({ name: job.name, outcome });
+          // Prepare the audio in the background with the chosen natural voice.
+          if (outcome.kind === 'added' && settings().autoPrepare && settings().builtinVoice) preparer.start(outcome.meta.id);
+        } catch (err) {
+          console.error(err);
+          done.push({ name: job.name, problem: problemOf(err) });
+        }
+        await refresh();
+      }
+      status.hidden = true;
+      addBtn.disabled = false;
+      report(done, open);
+      return done;
+    });
+  }
+
+  function report(done: Done[], open: boolean) {
+    if (done.length === 0) return;
+    const added = done.filter((d) => d.outcome && d.outcome.kind !== 'duplicate');
+    const known = done.filter((d) => d.outcome?.kind === 'duplicate');
+    const failed = done.filter((d) => d.problem);
+    const preparing = added.some((d) => d.outcome?.kind === 'added') && settings().autoPrepare && !!settings().builtinVoice;
+    const only = done.length === 1 ? done[0] : null;
+
+    if (only?.outcome) {
+      const { kind, meta } = only.outcome;
+      if (open) location.hash = `#/read/${meta.id}`;
+      if (kind === 'duplicate') toast(`“${meta.title}” is already in your library.`);
+      else if (kind === 'empty') toast(`Added “${meta.title}”, but no readable text was found in it.`, 6000);
+      else {
+        toast(`Added “${meta.title}”${meta.ocrPages ? ` (${meta.ocrPages} page(s) read with OCR)` : ''}.`);
+        if (preparing) toast('Preparing the audio in the background. Keep ReadAloud open (ideally plugged in); you can read meanwhile.', 7000);
+      }
+      return;
+    }
+    if (only?.problem) {
+      // A reason worth reading stays on screen until it is dismissed.
+      const d = openDialog(h('div', {},
+        h('h2', {}, 'This could not be added'),
+        h('p', {}, only.problem.startsWith('“') ? only.problem : `“${only.name}”: ${only.problem}`),
+        h('div', { class: 'dialog-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => d.close() }, 'OK'))));
+      return;
+    }
+
+    const lines: string[] = [];
+    if (added.length) lines.push(`${added.length} document${added.length === 1 ? '' : 's'} added.`);
+    if (known.length) lines.push(`${known.length} ${known.length === 1 ? 'was' : 'were'} already in your library.`);
+    if (failed.length === 0) {
+      toast(lines.join(' ') + (preparing ? ' Their audio is being prepared in the background.' : ''), 6000);
+      return;
+    }
+    const d = openDialog(h('div', {},
+      h('h2', {}, added.length ? `${added.length} of ${done.length} added` : 'Nothing could be added'),
+      lines.length ? h('p', {}, lines.join(' ')) : null,
+      h('p', {}, `${failed.length === 1 ? 'One file' : `${failed.length} files`} could not be added:`),
+      h('ul', { class: 'import-problems' }, ...failed.map((f) => h('li', {}, h('strong', {}, f.name), h('span', {}, f.problem!.replace(/^“[^”]*” /, ''))))),
+      h('div', { class: 'dialog-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => d.close() }, 'OK'))));
+    d.classList.add('wide');
+  }
+
+  const scanName = () => `Scan ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+
+  /** Files chosen, dropped or received from another app. */
+  async function handleFiles(files: File[], open = false) {
+    if (files.length === 0) return;
+    const kinds: FileKind[] = [];
+    for (const f of files) {
+      const k = kindOfFile(f);
+      kinds.push(k === 'unknown' ? await sniffKind(f) : k);
+    }
+    const of = (...want: FileKind[]) => files.filter((_, i) => want.includes(kinds[i]));
+    const docs = of('pdf', 'docx', 'epub', 'text', 'html');
+    const pictures = of('picture');
+    // A backup file chosen here is restored.
+    const backup = of('backup')[0];
+    if (backup && docs.length === 0 && pictures.length === 0) {
       await restoreFromFile(backup, refresh);
       return;
     }
-    if (pdfs.length === 0) {
-      toast('Please choose a PDF file.');
+    // Pictures on their own: they are pages to be put in order and named first.
+    if (pictures.length > 0 && docs.length === 0) {
+      addScan(pictures, open);
       return;
     }
-    addBtn.disabled = true;
-    for (const f of pdfs) {
-      const ui = progressPanel(`Opening “${f.name}”…`);
-      try {
-        const out = await importPdf(f, ui.onProgress, ui.onOcrNeeded);
-        if (out.kind === 'duplicate') toast(`“${out.meta.title}” is already in your library.`);
-        else if (out.kind === 'empty') toast(`Added “${out.meta.title}”, but no readable text was found in it.`, 6000);
-        else {
-          toast(`Added “${out.meta.title}”${out.meta.ocrPages ? ` (${out.meta.ocrPages} page(s) read with OCR)` : ''}.`);
-          // Prepare the audio in the background with the chosen natural voice.
-          if (settings().autoPrepare && settings().builtinVoice) {
-            preparer.start(out.meta.id);
-            toast('Preparing the audio in the background. Keep ReadAloud open (ideally plugged in); you can read meanwhile.', 7000);
-          }
-        }
-      } catch (err) {
-        console.error(err);
-        const reason = err instanceof Error && /password/i.test(err.message) ? ' It is password-protected.' : '';
-        toast(`Could not open “${f.name}”.${reason}`, 6000);
-      }
-      await refresh();
+    const refused: Done[] = files.flatMap((f, i) => (kinds[i] === 'old' || kinds[i] === 'unknown' ? [{ name: f.name, problem: whyNot(kinds[i], f.name) }] : []));
+    const jobs: Job[] = docs.map((f) => ({ name: f.name, run: (ui) => importFile(f, ui.onProgress, ui.onOcrNeeded) }));
+    if (pictures.length) jobs.push({ name: scanName(), run: (ui) => importPictures(pictures, scanName(), ui.onProgress, ui.onOcrNeeded) });
+    await runJobs(jobs, refused, open);
+  }
+
+  async function addPasted(text = '', title = '', open = true) {
+    const got = await pasteDialog(text, title);
+    if (!got) return;
+    await runJobs([{ name: got.title || 'Pasted text', run: () => importText(got.text, got.title) }], [], open);
+  }
+
+  async function addFromWeb(address = '', open = true) {
+    const url = address ? cleanUrl(address) : await webDialog();
+    if (!url) return;
+    let host = url;
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* as typed */ }
+    await runJobs([{
+      name: host,
+      run: (ui) => {
+        ui.busy();
+        ui.onProgress({ phase: 'text', page: 1, total: 1, message: `Fetching the page from ${host}…` });
+        return importFromWeb(url, ui.onProgress, ui.onOcrNeeded);
+      },
+    }], [], open);
+  }
+
+  async function addScan(pictures: File[] = [], open = true) {
+    const got = await scanDialog(pictures);
+    if (!got) return;
+    await runJobs([{ name: got.title, run: (ui) => importPictures(got.pictures, got.title, ui.onProgress, ui.onOcrNeeded) }], [], open);
+  }
+
+  /** Something another app handed over with "Open with ReadAloud" or "Share", or that was dropped onto the app. */
+  function received(item: Incoming) {
+    document.querySelectorAll('dialog').forEach((d) => d.close());
+    if (item.failed > 0) toast(item.failed === 1 ? 'A file from the other app could not be read.' : `${item.failed} files from the other app could not be read.`, 6000);
+    if (item.files.length > 0) {
+      handleFiles(item.files, item.open);
+      return;
     }
-    status.hidden = true;
-    addBtn.disabled = false;
+    const text = item.text?.trim() ?? '';
+    if (!text) return;
+    // A browser shares a page as its address (sometimes with the title in front): fetch the article.
+    const url = cleanUrl(text);
+    const around = url ? text.replace(/https?:\/\/\S+/i, '').trim() : text;
+    if (url && around.length <= 200) addFromWeb(url, item.open);
+    else runJobs([{ name: item.subject?.trim() || 'Shared text', run: () => importText(text, item.subject) }], [], item.open);
   }
 
   fileInput.onchange = () => {
@@ -528,11 +673,14 @@ export async function renderLibrary(root: HTMLElement) {
     fileInput.value = '';
     handleFiles(files);
   };
-  root.ondragover = (e) => e.preventDefault();
-  root.ondrop = (e) => {
-    e.preventDefault();
-    handleFiles(Array.from(e.dataTransfer?.files ?? []));
-  };
 
   await refresh();
+  setIncomingConsumer(received);
+  maybeShowTour(all.length);
 }
+
+/** What the file chooser offers. Text files are named in several ways by tablets, hence "text/*". */
+const ACCEPT = [
+  '.pdf', '.docx', '.epub', '.txt', '.md', '.html', '.htm',
+  'application/pdf', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/*',
+].join(',');

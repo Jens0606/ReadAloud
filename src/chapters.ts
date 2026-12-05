@@ -219,6 +219,19 @@ export function detectChapters(doc: DocText, model: TextModel): Chapter[] {
   return out.slice(0, MAX_CHAPTERS);
 }
 
+/** Documents that are not PDFs keep a list of their headings: these are the chapters. */
+export function headingChapters(doc: DocText, model: TextModel): Chapter[] {
+  let out: Chapter[] = [];
+  for (const [para, level] of doc.headings ?? []) {
+    const p = model.paras[para];
+    if (!p || p.sentenceCount === 0) continue;
+    const title = cleanTitle(p.text);
+    if (title) out.push({ title, level: Math.max(0, Math.min(2, level)), page: p.page, sentence: p.firstSentence });
+  }
+  for (let max = 1; out.length > 300 && max >= 0; max--) out = out.filter((c) => c.level <= max);
+  return out.slice(0, MAX_CHAPTERS);
+}
+
 /**
  * The chapters to step through with "next chapter": the top level, or one
  * level further down when the top level is a single title for the whole document.

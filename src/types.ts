@@ -1,3 +1,6 @@
+/** What a document was made from. */
+export type SourceKind = 'pdf' | 'docx' | 'epub' | 'text' | 'web';
+
 export interface DocMeta {
   id: string;
   title: string;
@@ -23,7 +26,13 @@ export interface DocMeta {
   bionic?: boolean;
   /** The folder it was put in (absent: none). */
   folder?: string;
+  /** What the stored file is (absent: a PDF). Only PDFs have a page view. */
+  source?: SourceKind;
+  /** web: the address the article was fetched from */
+  url?: string;
 }
+
+export const sourceOf = (d: Pick<DocMeta, 'source'>): SourceKind => d.source ?? 'pdf';
 
 export interface Bookmark {
   id: string;
@@ -64,6 +73,11 @@ export interface DocText {
   pages: PageText[];
   /** GEOMETRY_VERSION the pages were extracted with (absent on old documents). */
   geom?: number;
+  /**
+   * Documents that are not PDFs: their headings, as [paragraph index counted
+   * through the whole document, level 0–2]. The chapter list is made from these.
+   */
+  headings?: [number, number][];
 }
 
 /** Kept for older code: a colour is now any "#rrggbb" string (older records hold a name). */

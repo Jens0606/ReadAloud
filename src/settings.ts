@@ -57,6 +57,8 @@ export interface Settings {
   bionicDefault: boolean;
   /** How often the note about new documents opening as text has been shown. */
   lookHints: number;
+  /** The short tour of the app has been shown (or what is new has been mentioned). */
+  tourSeen: boolean;
   /** Left out when reading aloud (they stay visible on the page). */
   skipFootnotes: boolean;
   skipTables: boolean;
@@ -127,6 +129,7 @@ const DEFAULTS: Settings = {
   textWidth: 'medium',
   bionicDefault: true,
   lookHints: 0,
+  tourSeen: false,
   skipFootnotes: true,
   skipTables: true,
   skipCitations: true,

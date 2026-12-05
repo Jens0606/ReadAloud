@@ -763,3 +763,79 @@ body:has(.immersive) #toasts { bottom: 84px; }
 .plain-list li { margin-bottom: 6px; }
 .plain-list li.warn { list-style: none; margin-left: -22px; }
 .restore-confirm .toggle-row { border-top: 1px solid var(--border); padding-top: 8px; }
+
+/* ---------- Documents that are not PDFs ---------- */
+/* Their headings (from Word styles, an e-book's or a web page's own headings, "# " in text) are shown as headings. */
+.reader-text p.hd { font-weight: 700; line-height: 1.25; margin-top: 1.5em; text-align: start; hyphens: manual; }
+.reader-text p.hd-0 { font-size: 1.5em; }
+.reader-text p.hd-1 { font-size: 1.25em; }
+.reader-text p.hd-2 { font-size: 1.1em; }
+.reader-text .page > p.hd:first-of-type { margin-top: 0.4em; }
+.badge.kind { background: transparent; border: 1px solid var(--border); color: var(--muted); font-weight: 600; letter-spacing: 0; }
+
+/* ---------- Adding documents ---------- */
+.add-menu h2 { margin-bottom: 12px; }
+.add-row {
+  display: flex; align-items: center; gap: 16px; width: 100%; min-height: 76px; padding: 12px 14px; margin: 0 0 8px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--bg); color: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.add-row:active { background: var(--accent-soft); }
+.add-icon { flex: none; width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.add-icon .icon { width: 26px; height: 26px; }
+.add-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.add-text strong { font-size: 1.05rem; }
+.add-text small { color: var(--muted); line-height: 1.35; }
+
+.paste-dialog .text-input, .web-dialog .text-input, .scan-dialog .text-input { color: inherit; font: inherit; }
+.paste-title { margin-bottom: 10px; }
+.paste-area { display: block; height: min(42dvh, 380px); padding: 12px 14px; line-height: 1.5; resize: vertical; }
+.paste-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.paste-foot .btn .icon, .web-row .btn .icon, .scan-buttons .btn .icon { width: 20px; height: 20px; }
+.web-row { display: flex; gap: 8px; align-items: center; }
+.web-row .text-input { flex: 1; min-width: 0; }
+.web-problem { color: var(--danger); margin: 10px 0 0; }
+
+.scan-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; max-height: min(44dvh, 420px); overflow-y: auto; padding: 4px 2px; }
+.scan-list:empty { display: none; }
+.scan-page { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg); aspect-ratio: 3 / 4; }
+.scan-page img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-n { position: absolute; left: 6px; top: 6px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center; font-size: 0.85rem; font-weight: 700; background: rgb(0 0 0 / 0.65); color: #fff; }
+.scan-page .icon-btn { position: absolute; bottom: 4px; background: rgb(255 255 255 / 0.92); color: #1c1c1e; border-radius: 999px; width: 40px; height: 40px; }
+.scan-page .icon-btn:first-of-type { left: 4px; }
+.scan-page .icon-btn.scan-remove { right: 4px; }
+.scan-page .icon-btn:disabled { visibility: hidden; }
+.scan-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.scan-name { display: flex; align-items: center; gap: 12px; }
+.scan-name span { color: var(--muted); }
+
+.import-batch { color: var(--muted); font-size: 0.85rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 4px; }
+.progress-fill.busy { background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.55) 50%, transparent 100%); background-size: 40% 100%; background-repeat: no-repeat; animation: busy-bar 1.3s linear infinite; }
+@keyframes busy-bar { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { .progress-fill.busy { animation: none; } }
+.import-problems { margin: 0; padding: 0; list-style: none; max-height: min(44dvh, 380px); overflow-y: auto; }
+.import-problems li { display: flex; flex-direction: column; gap: 3px; padding: 10px 0; border-top: 1px solid var(--border); }
+.import-problems span { color: var(--muted); line-height: 1.4; }
+
+/* ---------- The short tour ---------- */
+.tour-dialog { width: min(520px, calc(100vw - 32px)); }
+.tour { text-align: center; }
+.tour-icon { width: 76px; height: 76px; margin: 4px auto 14px; border-radius: 22px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.tour-icon .icon { width: 40px; height: 40px; }
+.tour h2 { margin: 0 0 10px; }
+.tour-text { min-height: 9.5em; text-align: left; }
+.tour-text p { margin: 0 0 10px; line-height: 1.55; }
+.tour-progress { display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--muted); font-size: 0.85rem; }
+.tour-dots { display: flex; gap: 7px; }
+.tour-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--border); }
+.tour-dots i.on { background: var(--accent); }
+.tour .dialog-actions { align-items: center; }
+.tour .dialog-actions .spacer { flex: 1; }
+.tour .tour-skip { padding-left: 0; }
+
+/* ---------- A newer version of the app ---------- */
+.update-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 18px; margin-bottom: 20px; border-radius: var(--radius); background: var(--accent-soft); }
+.update-banner[hidden] { display: none; }
+.update-text { flex: 1 1 320px; display: flex; flex-direction: column; gap: 3px; }
+.update-text small { color: var(--muted); line-height: 1.4; }
+.update-actions { display: flex; gap: 10px; }
+.update-actions .btn .icon { width: 18px; height: 18px; }

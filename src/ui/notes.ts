@@ -14,6 +14,8 @@ interface Options {
   onEditNote(a: Annotation): void;
   onDelete(...a: Annotation[]): void;
   onExportPdf(mode: 'save' | 'share'): void;
+  /** false for documents that are not PDFs: there is no PDF to put the marks on */
+  pdf?: boolean;
   /** `list` are the marks the summary is about. */
   onSummary(choice: SummaryChoice, list: Annotation[]): void;
   onClose(): void;
@@ -55,7 +57,8 @@ export class NotesPanel {
     share.onclick = () => o.onExportPdf('share');
     const summary = h('button', { class: 'btn notes-summary', type: 'button', title: 'Your highlights and notes in one file: Word, PDF or plain text' }, icon('contents'), 'Summary as Word or PDF…');
     summary.onclick = () => this.askSummary();
-    this.actions = h('div', { class: 'notes-actions' }, h('div', { class: 'notes-pair' }, save, share), h('div', { class: 'notes-pair' }, summary));
+    this.actions = h('div', { class: 'notes-actions' }, o.pdf === false ? null : h('div', { class: 'notes-pair' }, save, share), h('div', { class: 'notes-pair' }, summary));
+    if (o.pdf === false) summary.classList.add('primary');
 
     this.search = h('input', {
       type: 'search', class: 'text-input notes-search', placeholder: 'Search notes', 'aria-label': 'Search your notes',

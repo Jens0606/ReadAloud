@@ -5,6 +5,7 @@ import { applyLook, paperFor, type Look } from './look';
 import { setBarStyle } from './screen';
 import { loadSettings, onSettings } from './settings';
 import { isApp } from './platform';
+import { initIncoming, setIncomingConsumer } from './incoming';
 import { renderLibrary } from './ui/library';
 import { renderReader, type Dispose } from './ui/reader';
 
@@ -14,6 +15,8 @@ let dispose: Dispose | null = null;
 async function route() {
   dispose?.();
   dispose = null;
+  // What another app hands over waits until the library is on screen (it does the adding).
+  setIncomingConsumer(null);
   root.className = '';
   document.querySelectorAll('dialog').forEach((d) => d.close());
   const m = location.hash.match(/^#\/read\/([\w-]+)/);
@@ -45,6 +48,8 @@ loadSettings().then((s) => {
   showLook(s);
   onSettings(showLook);
   route();
+  // A file or a link handed over by another app, or dropped onto the app, is added in the library.
+  initIncoming(() => { if (/^#\/read\//.test(location.hash)) location.hash = '#/'; });
   // Resume preparing audio where it left off.
   import('./tts/preparer').then(({ preparer }) => preparer.init());
 });

@@ -9,7 +9,8 @@
 // added, and for documents it already has the two sides are combined.
 import { getDoc, getFile, getSetting, getText, listAnnotations, listDocs, putAnnotation, saveNewDoc, setSetting, updateDoc } from './db';
 import { cleanMeanings, replaceSettings, settings, updateSettings, type Settings } from './settings';
-import { RUN_FIELDS, type Annotation, type Bookmark, type DocMeta, type DocText, type MarkKind, type PageText } from './types';
+import { EXT, MIME, SOURCES } from './sources/kinds';
+import { RUN_FIELDS, sourceOf, type Annotation, type Bookmark, type DocMeta, type DocText, type MarkKind, type PageText, type SourceKind } from './types';
 import { buildZip, readZip, ZipError, type ZipEntry, type ZipInput } from './zip';
 
 export const BACKUP_FORMAT = 1;
@@ -50,18 +51,19 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const num = (v: unknown, fallback: number) => (isNum(v) ? v : fallback);
 const str = (v: unknown, fallback: string) => (typeof v === 'string' ? v : fallback);
 
-function fileNameFor(title: string, taken: Set<string>): string {
+function fileNameFor(title: string, taken: Set<string>, ext: string): string {
   const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Document';
   let name = base;
-  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} (${n})`;
-  taken.add(name.toLowerCase());
-  return `documents/${name}.pdf`;
+  for (let n = 2; taken.has((name + ext).toLowerCase()); n++) name = `${base} (${n})`;
+  taken.add((name + ext).toLowerCase());
+  return `documents/${name}${ext}`;
 }
 
 function textJson(text: DocText): string {
   return JSON.stringify({
     id: text.id,
     geom: text.geom,
+    headings: text.headings,
     pages: text.pages.map((p) => ({ page: p.page, paragraphs: p.paragraphs, ocr: p.ocr, w: p.w, h: p.h, runs: p.runs?.length ?? 0 })),
   });
 }
@@ -101,7 +103,7 @@ export async function createBackup(onProgress?: (fraction: number) => void): Pro
     const file = await getFile(d.id);
     if (!file) continue;
     const marks = await listAnnotations(d.id);
-    const path = fileNameFor(d.title, taken);
+    const path = fileNameFor(d.title, taken, EXT[sourceOf(d)]);
     list.push({ id: d.id, title: d.title, pages: d.pageCount, size: file.blob.size, marks: marks.length, file: path });
     const { cover, ...meta } = d;
     const hasCover = cover instanceof Blob;
@@ -125,7 +127,7 @@ export async function createBackup(onProgress?: (fraction: number) => void): Pro
     'This is a backup made by ReadAloud.\r\n\r\n' +
     'To bring it back: open ReadAloud, tap the “Storage and backup” button in the library,\r\n' +
     'then “Restore from a backup file”, and choose this file. Nothing already in ReadAloud is removed.\r\n\r\n' +
-    'The folder “documents” holds your original PDF files; they can also be opened without ReadAloud.\r\n' +
+    'The folder “documents” holds your documents as files (PDF, Word, e-book, text); they can also be opened without ReadAloud.\r\n' +
     'The folder “data” holds your reading positions, bookmarks, highlights and notes.\r\n\r\n' +
     'This file contains your documents. Keep it only where those documents are allowed to be.\r\n';
   const blob = await buildZip([
@@ -248,6 +250,8 @@ function cleanMeta(raw: Record<string, unknown>, info: BackupDoc): SavedMeta {
   const folder = str(raw.folder, '').trim().slice(0, 60);
   if (folder) meta.folder = folder;
   if (typeof raw.coverType === 'string') meta.coverType = raw.coverType;
+  if (SOURCES.includes(raw.source as SourceKind) && raw.source !== 'pdf') meta.source = raw.source as SourceKind;
+  if (typeof raw.url === 'string' && /^https?:\/\//i.test(raw.url)) meta.url = raw.url.slice(0, 2000);
   return meta;
 }
 
@@ -300,6 +304,12 @@ function readText(id: string, json: string, runs: Uint8Array): DocText {
   });
   const text: DocText = { id, pages };
   if (isNum(raw.geom)) text.geom = raw.geom;
+  const headings = (raw as { headings?: unknown }).headings;
+  if (Array.isArray(headings)) {
+    text.headings = headings
+      .filter((x): x is [number, number] => Array.isArray(x) && Number.isInteger(x[0]) && x[0] >= 0 && isNum(x[1]))
+      .map(([para, level]) => [para, Math.max(0, Math.min(2, Math.floor(level)))]);
+  }
   return text;
 }
 
@@ -372,7 +382,7 @@ export async function restoreBackup(
         const { coverType, ...meta } = saved;
         const doc: DocMeta = meta;
         if (coverEntry) doc.cover = new Blob([(await coverEntry.bytes()) as BlobPart], { type: coverType || 'image/jpeg' });
-        await saveNewDoc(doc, new Blob([pdf as BlobPart], { type: 'application/pdf' }), text);
+        await saveNewDoc(doc, new Blob([pdf as BlobPart], { type: MIME[sourceOf(doc)] }), text);
         for (const m of marks) await putAnnotation(m);
         result.added.push(info.id);
         result.marks += marks.length;

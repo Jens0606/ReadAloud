@@ -11,6 +11,8 @@ interface Options {
   onUndo(): void;
   onRedo(): void;
   onClose(): void;
+  /** the document has no pages to draw on: the pen and the sticky note are left out */
+  textOnly?: boolean;
 }
 
 const TOOLS: { id: Tool; icon: string; label: string }[] = [
@@ -51,6 +53,7 @@ export class ToolPanel {
     const grip = h('button', { class: 'tools-grip', type: 'button', 'aria-label': 'Move the tool panel', title: 'Drag to move' }, icon('grip'));
     const items: HTMLElement[] = [grip];
     for (const t of TOOLS) {
+      if (o.textOnly && (t.id === 'pen' || t.id === 'note')) continue;
       const b = h('button', { class: 'tool-btn', type: 'button', 'aria-label': t.label, title: t.label, 'aria-pressed': 'false', 'data-tool': t.id },
         icon(t.icon), isColorTool(t.id) ? h('i', { class: 'tool-ink' }) : null);
       b.onclick = () => {

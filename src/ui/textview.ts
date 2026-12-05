@@ -65,7 +65,8 @@ export class TextView implements DocView {
   private io: IntersectionObserver | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private model: TextModel, bionic = false) {
+  /** `headings`: paragraph → level 0–2, for documents that know their headings (shown larger). */
+  constructor(private model: TextModel, bionic = false, headings?: Map<number, number>) {
     const article = h('article', { class: 'reader-text', lang: 'en' });
     const { paras, sentences } = model;
     const frag = document.createDocumentFragment();
@@ -86,6 +87,8 @@ export class TextView implements DocView {
       sec.last = Math.max(sec.last, p.firstSentence + p.sentenceCount - 1);
       sec.lastPara = p.index;
       const pe = h('p', { 'data-p': p.index, 'data-o': 0 });
+      const level = headings?.get(p.index);
+      if (level !== undefined) pe.className = `hd hd-${level}`;
       let cursor = 0;
       for (let k = 0; k < p.sentenceCount; k++) {
         const s = sentences[p.firstSentence + k];
@@ -99,7 +102,7 @@ export class TextView implements DocView {
       this.paraEls[p.index] = pe;
       section.append(pe);
     }
-    if (paras.length === 0) frag.append(h('p', { class: 'muted' }, 'No readable text was found in this PDF.'));
+    if (paras.length === 0) frag.append(h('p', { class: 'muted' }, 'No readable text was found in this document.'));
     article.append(frag);
     this.el = article;
     this.bionic = bionic;

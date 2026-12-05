@@ -15,9 +15,13 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Android has rebuilt the screen (it had closed the app in the background): the file or
+        // link the app was once opened with was added then, and must not be added a second time.
+        if (savedInstanceState != null && getIntent() != null) getIntent().putExtra(IncomingPlugin.HANDLED, true);
         registerPlugin(PrepPlugin.class);
         registerPlugin(FilesPlugin.class);
         registerPlugin(MediaPlugin.class);
+        registerPlugin(IncomingPlugin.class);
         super.onCreate(savedInstanceState);
         Bridge bridge = getBridge();
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
