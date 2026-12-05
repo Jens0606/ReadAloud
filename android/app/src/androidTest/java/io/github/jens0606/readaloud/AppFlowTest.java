@@ -1137,7 +1137,8 @@ public class AppFlowTest {
             assertNotNull("the text summary is in Downloads", txtUri);
             String plain = new String(readAll(txtUri), java.nio.charset.StandardCharsets.UTF_8);
             System.out.println("READALOUD summary text: " + plain.replace("\n", " | "));
-            assertTrue(plain, plain.startsWith("Notes: App Test Memo\n") && plain.contains("Colours: Yellow = Important") && plain.contains("PAGE 1") && plain.contains("“Cash stayed strong.”\n  Note: Ask the board about the buffer\n  Important"));
+            assertTrue(plain, plain.startsWith("Notes: App Test Memo\n") && plain.contains("Colours: Yellow = Important") && plain.contains("PAGE 1") && plain.contains("“App Test Memo”\n  Important")
+                && plain.contains("“Cash stayed strong.”\n  Note: Ask the board about the buffer\n  Green highlight"));
             // The choice is remembered for next time.
             click(".notes-summary");
             String again = waitFor("the summary dialog again", "[].map.call(document.querySelectorAll('.summary-dialog .chip[aria-pressed=true]'),function(c){return c.textContent}).join(' + ')", 10_000);
