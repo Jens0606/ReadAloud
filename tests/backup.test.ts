@@ -145,6 +145,27 @@ describe('backup and restore', () => {
     expect(await restoreBackup(await openBackup(blob), { settings: false })).toMatchObject({ added: [], updated: 0, marks: 0 });
   });
 
+  it('brings back what the colours mean, even when the other settings are left as they are', async () => {
+    const a = await addDoc(1);
+    await putAnnotation(mark(a.id, 'm1'));
+    updateSettings({ rate: 1.6, colorMeanings: { '#ffe066': 'Important', '#9be28a': 'Follow up' } });
+    const { blob } = await createBackup();
+
+    await wipe();
+    updateSettings({ rate: 0.9, colorMeanings: { '#9be28a': 'Agree' } });
+    await restoreBackup(await openBackup(blob), { settings: false });
+    expect(settings().rate).toBe(0.9);
+    // A meaning given on this tablet wins; colours without one get theirs from the backup.
+    expect(settings().colorMeanings).toEqual({ '#ffe066': 'Important', '#9be28a': 'Agree' });
+
+    // With the settings switched on, the backup's meanings replace the ones here.
+    await wipe();
+    updateSettings({ colorMeanings: { '#9be28a': 'Agree' } });
+    await restoreBackup(await openBackup(blob), { settings: true });
+    expect(settings().colorMeanings).toEqual({ '#ffe066': 'Important', '#9be28a': 'Follow up' });
+    expect(settings().rate).toBe(1.6);
+  });
+
   it('explains files that are not (usable) backups', async () => {
     await expect(openBackup(new Blob(['%PDF-1.7 just a document']))).rejects.toThrow(/not a ReadAloud backup/);
     await expect(openBackup(await buildZip([{ name: 'holiday.txt', data: 'hello' }]))).rejects.toThrow(/not a ReadAloud backup/);

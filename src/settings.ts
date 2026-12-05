@@ -66,6 +66,11 @@ export interface Settings {
   fixes: Fix[];
   /** How often the note about something being left out has been shown. */
   skipHints: number;
+  /** What each marking colour stands for ("#ffe45c" → "Important"), in every document. */
+  colorMeanings: Record<string, string>;
+  /** How the summary of notes was last made. */
+  summaryFormat: 'docx' | 'pdf' | 'text';
+  summaryArrange: 'page' | 'colour';
   /** The folders of the library, in the order they are shown. */
   folders: string[];
   /** How the library is ordered. */
@@ -128,6 +133,9 @@ const DEFAULTS: Settings = {
   skipContents: true,
   fixes: [],
   skipHints: 0,
+  colorMeanings: {},
+  summaryFormat: 'docx',
+  summaryArrange: 'page',
   folders: [],
   libSort: 'opened',
   effort: 'balanced',
@@ -136,6 +144,21 @@ const DEFAULTS: Settings = {
 
 let current: Settings = { ...DEFAULTS };
 const listeners = new Set<(s: Settings) => void>();
+
+/** The longest meaning a colour can be given. */
+export const MEANING_MAX = 30;
+
+/** Colour meanings as they are kept: by "#rrggbb", short, never empty. */
+export function cleanMeanings(saved: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  for (const [color, meaning] of Object.entries(saved as Record<string, unknown>)) {
+    if (typeof meaning !== 'string' || !/^#?[0-9a-f]{6}$/i.test(color.trim())) continue;
+    const text = meaning.replace(/\s+/g, ' ').trim().slice(0, MEANING_MAX).trim();
+    if (text) out[hexOf(color)] = text;
+  }
+  return out;
+}
 
 /** Saved settings (possibly from an older version or another device) made complete and usable here. */
 function complete(saved: Partial<Settings>): Settings {
@@ -147,6 +170,9 @@ function complete(saved: Partial<Settings>): Settings {
   out.customColors = (saved.customColors ?? []).map(hexOf);
   out.folders = Array.isArray(saved.folders) ? saved.folders.filter((f) => typeof f === 'string' && f.trim() !== '') : [];
   out.fixes = Array.isArray(saved.fixes) ? saved.fixes : [];
+  out.colorMeanings = cleanMeanings(saved.colorMeanings);
+  if (!['docx', 'pdf', 'text'].includes(out.summaryFormat)) out.summaryFormat = 'docx';
+  if (out.summaryArrange !== 'colour') out.summaryArrange = 'page';
   // The eraser and the one-shot sticky note never stay on between visits.
   if (out.tool === 'eraser' || out.tool === 'note') out.tool = 'hand';
   // Browser speech is not available in the app, the tablet engine not on the website.

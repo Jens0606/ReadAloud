@@ -12,6 +12,7 @@ import { settings, updateSettings, type ColorTool, type Tool } from '../settings
 import { sentenceAt, type TextModel } from '../textmodel';
 import { isTextMark, kindOf, type Annotation, type MarkKind, type TextRange } from '../types';
 import { h, icon, toast } from './dom';
+import { legend } from './meanings';
 import { currentSelection, type DocView, type PagePoint, type TextPos } from './view';
 
 /** Size of a sticky note's icon in page units (it never gets smaller than 30 px on screen). */
@@ -563,10 +564,14 @@ export class Annotator {
     const quick = light ? QUICK_HIGHLIGHT : QUICK_INK;
     const custom: Swatch[] = settings().customColors.map((c, i) => ({ css: c, label: `My colour ${i + 1}` }));
     const offered = more ? [...(light ? HIGHLIGHT_COLORS : INK_COLORS), ...custom] : quick;
+    // Drawings are not told apart by colour; every other mark shows what its colour stands for.
+    const meanings = kind === 'ink' ? {} : settings().colorMeanings;
     const dots = offered.map((c) => {
+      const meaning = meanings[hexOf(c.css)];
       const b = h('button', {
         class: 'ann-dot' + (c.css === current ? ' on' : ''), type: 'button',
-        'aria-label': `${c.label} ${KIND_WORD[kind]}`, title: c.label, style: `--c:${shownColor(light ? 'highlight' : kind, c.css)}`,
+        'aria-label': `${c.label} ${KIND_WORD[kind]}${meaning ? `: ${meaning}` : ''}`, title: meaning ? `${c.label} = ${meaning}` : c.label,
+        style: `--c:${shownColor(light ? 'highlight' : kind, c.css)}`,
       });
       b.onclick = () => this.pickColor(c.css);
       return b;
@@ -615,7 +620,8 @@ export class Annotator {
     const note = target.kind === 'edit' && target.ann.comment.trim()
       ? h('div', { class: 'ann-note' }, target.ann.comment.trim())
       : null;
-    this.pop.replaceChildren(h('div', { class: 'ann-row' }, ...parts), note ?? '');
+    const key = kind === 'ink' ? null : legend(offered.map((c) => ({ key: c.css, color: shownColor(light ? 'highlight' : kind, c.css) })));
+    this.pop.replaceChildren(h('div', { class: 'ann-row' }, ...parts), key ?? '', note ?? '');
     this.pop.hidden = false;
 
     // Place it near the point, inside the screen and clear of the audio bar.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { annotationAt, expandToWords, normalizeRanges, notesMarkdown, quoteOf, reanchor, trimRanges } from '../src/annotations';
+import { annotationAt, expandToWords, normalizeRanges, quoteOf, reanchor, trimRanges } from '../src/annotations';
+import { buildSummary, summaryText } from '../src/notes-summary';
 import { buildModel } from '../src/textmodel';
 import type { Annotation } from '../src/types';
 
@@ -56,15 +57,16 @@ describe('reanchor', () => {
   });
 });
 
-describe('notesMarkdown', () => {
+describe('notes as text', () => {
   it('lists highlights by page with comments', () => {
-    const md = notesMarkdown('My Doc', [
+    const md = summaryText(buildSummary('My Doc', [
       ann({ id: '2', page: 2, ranges: [{ p: 2, s: 0, e: 5 }], quote: 'Third', color: 'green', comment: 'check this' }),
       ann({ id: '1' }),
-    ]);
-    expect(md).toContain('# Notes: My Doc');
-    expect(md.indexOf('## Page 1')).toBeLessThan(md.indexOf('## Page 2'));
-    expect(md).toContain('> beta');
-    expect(md).toContain('**Note:** check this (*Green highlight*)');
+    ]));
+    expect(md.startsWith('Notes: My Doc\n')).toBe(true);
+    expect(md.indexOf('PAGE 1')).toBeLessThan(md.indexOf('PAGE 2'));
+    expect(md.indexOf('PAGE 1')).toBeGreaterThan(0);
+    expect(md).toContain('“beta”');
+    expect(md).toContain('  Note: check this\n  Green highlight');
   });
 });

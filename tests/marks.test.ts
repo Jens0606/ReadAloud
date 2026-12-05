@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compareAnnotations, notesMarkdown, rangesBetween, simplifyStroke, strokeHit, strokePath, annotationAt } from '../src/annotations';
+import { compareAnnotations, rangesBetween, simplifyStroke, strokeHit, strokePath, annotationAt } from '../src/annotations';
+import { buildSummary, summaryText } from '../src/notes-summary';
 import { colorKey, colorLabel, hexOf, HIGHLIGHT_COLORS, hslHex, INK_COLORS, markerHex, rgbOf, shownColor } from '../src/colors';
 import { Geometry } from '../src/geometry';
 import { buildModel } from '../src/textmodel';
@@ -182,13 +183,12 @@ describe('kinds of mark', () => {
     expect(sorted).toEqual(['h', 'u', 'n', 'i', 'i2']);
   });
   it('writes every kind into the notes file, counting drawings but not listing each stroke', () => {
-    const md = notesMarkdown('Doc', [hl, ul, ink, ink2, note]);
+    const md = summaryText(buildSummary('Doc', [hl, ul, ink, ink2, note]));
     expect(md).toContain("3 marks and 2 pen strokes");
     expect(simplifyStroke(Array.from({ length: 41 }, (_, i) => [Math.cos(i / 40 * 2 * Math.PI) * 60, Math.sin(i / 40 * 2 * Math.PI) * 40]).flat(), 0.25).length).toBeGreaterThan(20);
-    expect(md).toContain('> Hello');
-    expect(md).toContain('*Yellow highlight*');
-    expect(md).toContain('**Note:** check this (*Red underline*)');
-    expect(md).toContain('**Sticky note:** Ask about this');
-    expect(md.match(/## Page 1/g)!.length).toBe(1);
+    expect(md).toContain('“Hello”\n  Yellow highlight');
+    expect(md).toContain('“big”\n  Note: check this\n  Red underline');
+    expect(md).toContain('Sticky note: Ask about this');
+    expect(md.match(/PAGE 1/g)!.length).toBe(1);
   });
 });

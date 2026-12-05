@@ -396,6 +396,40 @@ body:has(.player) #toasts { bottom: var(--toast-bottom, 150px); }
 .notes-pair .btn .icon { width: 20px; height: 20px; }
 .icon-btn.outlined { border: 1px solid var(--border); border-radius: 12px; }
 .notes-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 24px; }
+/* Search, kind and colour filters above the list */
+.notes-filter { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.notes-filter-row { display: flex; gap: 8px; }
+.notes-search-wrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.notes-search-wrap > .icon { position: absolute; left: 12px; width: 20px; height: 20px; color: var(--muted); pointer-events: none; }
+.notes-search { padding: 0 40px 0 40px; border-radius: 999px; min-height: 44px; }
+.notes-search::-webkit-search-cancel-button { display: none; }
+.notes-clear { position: absolute; right: 2px; }
+.notes-kind { flex: none; width: auto; max-width: 46%; min-height: 44px; border-radius: 999px; padding: 0 10px; }
+.notes-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 152px; overflow-y: auto; }
+.notes-chips .chip { min-height: 40px; min-width: 0; padding: 0 12px; gap: 6px; font-size: 0.92rem; font-weight: 500; max-width: 100%; }
+.notes-chips .chip-label { overflow: hidden; text-overflow: ellipsis; }
+.notes-chips .chip.add { font-weight: 600; }
+.notes-shown { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 0.9rem; padding: 0 4px; }
+.link-btn { border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer; min-height: 36px; padding: 0 6px; touch-action: manipulation; }
+.notes-empty.small { padding: 20px 16px; }
+.notes-summary { justify-content: flex-start; }
+.colour-dot { flex: none; display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25); }
+.colour-dot.big { width: 30px; height: 30px; }
+.colour-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 6px 2px; font-size: 0.85rem; color: var(--muted); max-width: 520px; }
+.colour-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.colour-legend .colour-dot { width: 12px; height: 12px; }
+.tools-fly .colour-legend { padding: 10px 0 0; }
+/* "What each colour means" and "Summary of your notes" */
+.meaning-list { display: flex; flex-direction: column; gap: 8px; max-height: min(46vh, 420px); overflow-y: auto; padding: 2px; margin: 12px -2px 0; }
+.meaning-row { display: grid; grid-template-columns: 30px minmax(72px, 96px) 1fr; align-items: center; gap: 12px; }
+.meaning-name { color: var(--muted); font-size: 0.95rem; }
+.meanings .hint { margin: 10px 0 0; }
+.summary-group { margin-top: 14px; }
+.summary-group h3 { margin: 0 0 8px; font-size: 0.95rem; }
+.summary-group .hint { margin: 8px 2px 0; min-height: 2.7em; }
+.summary-group .chip { justify-content: center; font-size: 1rem; }
+.summary-dialog .toggle-row { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.summary-dialog .dialog-actions { flex-wrap: wrap; }
 .notes-empty { text-align: center; color: var(--muted); padding: 32px 16px; }
 .notes-empty .icon { width: 48px; height: 48px; color: var(--accent); }
 .note { display: flex; gap: 4px; margin: 8px 0; padding: 10px 6px 10px 14px; border-radius: 12px; background: var(--bg); border-left: 8px solid var(--c); cursor: pointer; }

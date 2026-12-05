@@ -1,5 +1,5 @@
 import { getDoc, getFile, getText, updateDoc } from '../db';
-import { newId, notesMarkdown } from '../annotations';
+import { newId } from '../annotations';
 import { chapterAt, detectChapters, firstSentenceOfPage, mainChapters, outlineChapters, type Chapter } from '../chapters';
 import { Finder } from '../search';
 import { exportHighlightedPdf, ProtectedPdfError } from '../export-pdf';
@@ -11,6 +11,7 @@ import { GEOMETRY_VERSION, type Annotation, type Bookmark, type DocText, type Te
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Annotator } from './annotate';
 import { NotesPanel } from './notes';
+import type { SummaryChoice } from './summary-dialog';
 import { NavPanel, type NavTab } from './navpanel';
 import { FindBar } from './findbar';
 import { LookPanel, type LookState } from './lookpanel';
@@ -205,7 +206,7 @@ class ReaderView implements ReaderControls {
         if (a.length > 1) toast('Drawing removed. Tap undo in the tool panel to bring it back.', 4000);
       },
       onExportPdf: (mode) => this.exportPdf(mode),
-      onExportNotes: (mode) => this.exportNotes(mode),
+      onSummary: (choice, list) => this.exportSummary(choice, list),
       onClose: () => this.toggleNotes(false),
     });
     this.finder = new Finder(model);
@@ -238,7 +239,13 @@ class ReaderView implements ReaderControls {
     });
     this.nav.setBookmarks(this.bookmarks());
     // A change to what is left out, or a pronunciation fix, takes effect at once.
-    this.cleanups.push(onSettings(() => {
+    let meanings = settings().colorMeanings;
+    this.cleanups.push(onSettings((s) => {
+      // Colours were given other meanings (possibly from the tool panel): the notes list shows them.
+      if (s.colorMeanings !== meanings) {
+        meanings = s.colorMeanings;
+        this.notes.refresh();
+      }
       const now = JSON.stringify(speechRules());
       if (now === this.rulesKey) return;
       this.rulesKey = now;
@@ -925,25 +932,42 @@ class ReaderView implements ReaderControls {
     } catch (e) {
       console.error(e);
       toast(e instanceof ProtectedPdfError
-        ? `${e.message} You can still export your notes as text.`
+        ? `${e.message} You can still save a summary of your notes.`
         : `The PDF could not be exported: ${(e as Error).message}`, 8000);
     }
   }
 
-  private async exportNotes(mode: 'save' | 'share') {
-    const list = this.annotator.list;
-    if (list.length === 0) return toast('There are no notes to export yet.');
-    const bytes = new TextEncoder().encode(notesMarkdown(this.meta.title, list));
-    const name = `${this.meta.title} - notes.md`;
+  /** The marks in `list` as one file: Word, PDF or plain text. */
+  private async exportSummary(choice: SummaryChoice, list: Annotation[]) {
+    if (list.length === 0) return toast('There are no notes to put in a summary yet.');
     try {
-      if (mode === 'share') {
-        const where = await shareFile(bytes, name, 'text/markdown', `Notes: ${this.meta.title}`);
-        if (where) toast(`Saved to ${where}.`, 6000);
+      const { buildSummary, summaryDocx, summaryPdf, summaryText, DOCX_MIME } = await import('../notes-summary');
+      const summary = buildSummary(this.meta.title, list, { arrange: choice.arrange, meanings: settings().colorMeanings });
+      let bytes: Uint8Array;
+      let name = `${this.meta.title} - notes`;
+      let mime: string;
+      if (choice.format === 'docx') {
+        bytes = new Uint8Array(await (await summaryDocx(summary)).arrayBuffer());
+        name += '.docx';
+        mime = DOCX_MIME;
+      } else if (choice.format === 'pdf') {
+        bytes = await summaryPdf(summary);
+        name += '.pdf';
+        mime = 'application/pdf';
       } else {
-        toast(`Saved “${name}” to ${await saveFile(bytes, name, 'text/markdown')}.`, 7000);
+        bytes = new TextEncoder().encode(summaryText(summary));
+        name += '.txt';
+        mime = 'text/plain';
+      }
+      if (choice.mode === 'share') {
+        const where = await shareFile(bytes, name, mime, `Notes: ${this.meta.title}`);
+        if (where) toast(`Saved to ${where}.`, 6000, 'export');
+      } else {
+        toast(`Saved “${name}” to ${await saveFile(bytes, name, mime)}.`, 7000, 'export');
       }
     } catch (e) {
-      toast(`The notes could not be exported: ${(e as Error).message}`, 8000);
+      console.error(e);
+      toast(`The summary could not be made: ${(e as Error).message}`, 8000, 'export');
     }
   }
 

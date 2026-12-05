@@ -976,6 +976,176 @@ public class AppFlowTest {
         }
     }
 
+    /** The newest file in Downloads whose name fits the pattern: its address, and its name and size for the log. */
+    private Uri newestDownload(String like, String[] nameOut) {
+        ContentResolver cr = current().getContentResolver();
+        try (Cursor c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE},
+                MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?", new String[] {like}, MediaStore.MediaColumns._ID + " DESC")) {
+            if (c == null || !c.moveToFirst()) return null;
+            nameOut[0] = c.getString(1) + " " + c.getLong(2) + " bytes";
+            return android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0));
+        }
+    }
+
+    private byte[] readAll(Uri uri) throws Exception {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.io.InputStream in = current().getContentResolver().openInputStream(uri)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bytes.write(buf, 0, n);
+        }
+        return bytes.toByteArray();
+    }
+
+    /** Opens the summary dialog, chooses the kind of file and the order, saves, and returns the message shown. */
+    private String saveSummary(String format, String order) throws Exception {
+        eval("[].forEach.call(document.querySelectorAll('.toast'),function(t){t.remove()});return 1;");
+        click(".notes-summary");
+        waitFor("the summary dialog", "document.querySelector('.summary-dialog .chip')", 10_000);
+        String pick = "[].forEach.call(document.querySelectorAll('.summary-dialog .chip'),function(c){if(c.textContent===%s)c.click()});";
+        eval(String.format(pick, quote(format)) + String.format(pick, quote(order)) + "return 1;");
+        String pressed = decode(eval("return [].map.call(document.querySelectorAll('.summary-dialog .chip[aria-pressed=true]'),function(c){return c.textContent}).join(' + ')"));
+        assertEquals(format + " + " + order, pressed);
+        click(".summary-dialog .btn.primary");
+        return waitFor("the summary to be saved", "[].map.call(document.querySelectorAll('.toast'),function(t){return t.textContent}).filter(function(t){return /Saved|could not/.test(t)})[0]", 60_000);
+    }
+
+    @Test
+    public void h_notes_search_colourMeanings_andSummaryAsWordPdfAndText() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            String memo = "[].filter.call(document.querySelectorAll('.grid .card'),function(c){return c.querySelector('.card-title').textContent==='App Test Memo'})[0]";
+            waitFor("the memo", memo, 60_000);
+            eval(memo + ".querySelector('.card-title').click();return 1;");
+            waitFor("the document", "document.querySelector('.reader-text .s, .pv-page')", 60_000);
+            eval("if(!document.querySelector('.notes-open'))document.querySelector('.icon-btn.with-count').click();return 1;");
+            String list = "[].map.call(document.querySelectorAll('.notes-open .note'),function(x){return x.querySelector('.note-quote').textContent+' ['+x.querySelector('.note-meta').textContent+']'+(x.querySelector('.note-comment')?' «'+x.querySelector('.note-comment').textContent+'»':'')}).join(' / ')";
+            String notes = waitFor("the notes of the memo", "document.querySelectorAll('.notes-open .note').length>=2&&" + list, 30_000);
+            System.out.println("READALOUD notes: " + notes);
+            assertTrue(notes, notes.contains("Cash stayed strong.") && notes.contains("Page 1 · Yellow"));
+
+            // ---- write a note on one mark, then find it by a word of the note ----
+            eval("var n=[].filter.call(document.querySelectorAll('.notes .note'),function(x){return /Cash stayed strong/.test(x.textContent)})[0];n.querySelector('.note-tools .icon-btn').click();return 1;");
+            waitFor("the note dialog", "document.querySelector('dialog textarea')", 10_000);
+            eval("document.querySelector('dialog textarea').value='Ask the board about the buffer';document.querySelector('dialog form .btn.primary').click();return 1;");
+            waitFor("the written note in the list", "(function(){var c=document.querySelector('.notes .note-comment');return c&&c.textContent})()", 10_000);
+            String type = "var i=document.querySelector('.notes-search');i.value=%s;i.dispatchEvent(new Event('input'));return 1;";
+            eval(String.format(type, quote("BOARD buffer")));
+            String found = waitFor("the search result", "(function(){var s=document.querySelector('.notes-shown');return s.hidden?null:s.textContent+' :: '+" + list + "})()", 10_000);
+            System.out.println("READALOUD notes search: " + found);
+            assertTrue(found, found.startsWith("Showing 1 of ") && found.contains("Cash stayed strong.") && found.contains("Ask the board"));
+            eval(String.format(type, quote("zebra")));
+            String none = waitFor("nothing found", "(function(){var e=document.querySelector('.notes-list .notes-empty');return e&&e.innerText.replace(/\\n+/g,' | ')})()", 10_000);
+            assertTrue(none, none.contains("Nothing found") && none.contains("zebra"));
+            click(".notes-clear");
+            eval("var k=document.querySelector('.notes-kind');k.value='written';k.dispatchEvent(new Event('change'));return 1;");
+            String written = waitFor("only the marks with a note", "(function(){var s=document.querySelector('.notes-shown');return s.hidden?null:s.textContent+' :: '+" + list + "})()", 10_000);
+            System.out.println("READALOUD with my notes: " + written);
+            assertTrue(written, written.startsWith("Showing 1 of "));
+            click(".notes-shown .link-btn");
+            waitFor("all marks again", "document.querySelector('.notes-shown').hidden&&document.querySelectorAll('.notes .note').length>=2", 10_000);
+
+            // ---- give yellow a meaning: it shows in the list, on the chip and where a colour is picked ----
+            String chips = "[].map.call(document.querySelectorAll('.notes-chips .chip'),function(c){return c.textContent+(c.getAttribute('aria-pressed')==='true'?'*':'')}).join(' | ')";
+            System.out.println("READALOUD colour chips: " + decode(eval("return " + chips)));
+            click(".notes-meanings");
+            String rows = waitFor("the colours to name", "[].map.call(document.querySelectorAll('.meaning-row'),function(r){return r.querySelector('.meaning-name').textContent}).join(',')", 10_000);
+            assertTrue(rows, rows.startsWith("Yellow"));
+            eval("document.querySelector('.meaning-row input').value='  Important ';return 1;");
+            click(".meanings .btn.primary");
+            String named = waitFor("the meaning in the notes list", "/Page 1 · Important/.test(document.querySelector('.notes-list').textContent)&&" + chips, 10_000);
+            System.out.println("READALOUD named: " + named);
+            assertTrue(named, named.startsWith("Important") && named.contains("Colour meanings"));
+            eval("[].filter.call(document.querySelectorAll('.notes-chips .chip'),function(c){return /^Important/.test(c.textContent)})[0].click();return 1;");
+            String byColour = waitFor("the colour filter", "(function(){var s=document.querySelector('.notes-shown');return s.hidden?null:s.textContent})()", 10_000);
+            assertTrue(byColour, byColour.startsWith("Showing "));
+            click(".notes-shown .link-btn");
+            showPages();
+            tapVisible(".pv-page.drawn .pv-text span");
+            String dots = waitFor("the highlight popup", "(function(){var p=document.querySelector('.ann-pop');return p&&!p.hidden&&[].map.call(p.querySelectorAll('.ann-dot'),function(d){return d.getAttribute('aria-label')}).join(',')+' :: '+(p.querySelector('.colour-legend')?p.querySelector('.colour-legend').textContent:'')})()", 10_000);
+            System.out.println("READALOUD popup with meanings: " + dots);
+            assertTrue(dots, dots.contains("Yellow highlight: Important") && dots.endsWith(":: Important"));
+            eval("document.querySelector('.topbar').dispatchEvent(new MouseEvent('pointerdown',{bubbles:true}));return 1;");
+            waitFor("the popup to close", "document.querySelector('.ann-pop').hidden", 10_000);
+
+            // ---- the summary as a Word document, a PDF and a text file ----
+            ContentResolver cr = current().getContentResolver();
+            String[] name = new String[1];
+            String word = saveSummary("Word", "By colour");
+            System.out.println("READALOUD summary (Word): " + word);
+            assertTrue(word, word.contains("App Test Memo - notes.docx") && word.contains("Downloads"));
+            Uri docx = newestDownload("App Test Memo - notes%.docx", name);
+            assertNotNull("the Word summary is in Downloads", docx);
+            System.out.println("READALOUD summary file: " + name[0]);
+            String document = null;
+            java.util.List<String> parts = new java.util.ArrayList<>();
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(readAll(docx)))) {
+                byte[] buf = new byte[8192];
+                java.util.zip.ZipEntry e;
+                while ((e = z.getNextEntry()) != null) {
+                    java.io.ByteArrayOutputStream one = new java.io.ByteArrayOutputStream();
+                    int n;
+                    while ((n = z.read(buf)) > 0) one.write(buf, 0, n);
+                    parts.add(e.getName());
+                    if (e.getName().equals("word/document.xml")) document = one.toString("UTF-8");
+                }
+            }
+            System.out.println("READALOUD summary holds: " + parts);
+            assertEquals("[Content_Types].xml", parts.get(0));
+            assertTrue(parts.toString(), parts.contains("word/styles.xml") && parts.contains("_rels/.rels"));
+            assertNotNull(document);
+            // Android's own XML reader accepts it, and the words are all there.
+            org.xmlpull.v1.XmlPullParser xml = android.util.Xml.newPullParser();
+            xml.setInput(new java.io.StringReader(document));
+            StringBuilder text = new StringBuilder();
+            for (int ev = xml.getEventType(); ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT; ev = xml.next()) {
+                if (ev == org.xmlpull.v1.XmlPullParser.TEXT) text.append(xml.getText()).append('|');
+            }
+            System.out.println("READALOUD summary says: " + text);
+            String said = text.toString();
+            assertTrue(said, said.contains("Notes: App Test Memo") && said.contains("Important") && said.contains("Cash stayed strong.") && said.contains("Ask the board about the buffer") && said.contains("Page 1"));
+
+            String pdf = saveSummary("PDF", "By page");
+            System.out.println("READALOUD summary (PDF): " + pdf);
+            assertTrue(pdf, pdf.contains("App Test Memo - notes.pdf"));
+            Uri pdfUri = newestDownload("App Test Memo - notes%.pdf", name);
+            assertNotNull("the PDF summary is in Downloads", pdfUri);
+            try (android.os.ParcelFileDescriptor pfd = cr.openFileDescriptor(pdfUri, "r"); android.graphics.pdf.PdfRenderer pr = new android.graphics.pdf.PdfRenderer(pfd)) {
+                assertEquals("Android opens the PDF summary", 1, pr.getPageCount());
+                // The page is not blank: the title and the marks were drawn on it.
+                try (android.graphics.pdf.PdfRenderer.Page pg = pr.openPage(0)) {
+                    android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(298, 421, android.graphics.Bitmap.Config.ARGB_8888);
+                    bm.eraseColor(android.graphics.Color.WHITE);
+                    pg.render(bm, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    int dark = 0, yellow = 0;
+                    for (int y = 0; y < 421; y += 2) for (int x = 0; x < 298; x += 2) {
+                        int c = bm.getPixel(x, y);
+                        int r = android.graphics.Color.red(c), g = android.graphics.Color.green(c), b = android.graphics.Color.blue(c);
+                        if (r < 120 && g < 120 && b < 120) dark++;
+                        if (r > 200 && g > 180 && b < 160) yellow++;
+                    }
+                    System.out.println("READALOUD summary page: " + dark + " dark and " + yellow + " yellow points");
+                    assertTrue("text on the page: " + dark, dark > 20);
+                    assertTrue("highlight colour on the page: " + yellow, yellow > 5);
+                }
+            }
+
+            String txt = saveSummary("Plain text", "By page");
+            System.out.println("READALOUD summary (text): " + txt);
+            assertTrue(txt, txt.contains("App Test Memo - notes.txt"));
+            Uri txtUri = newestDownload("App Test Memo - notes%.txt", name);
+            assertNotNull("the text summary is in Downloads", txtUri);
+            String plain = new String(readAll(txtUri), java.nio.charset.StandardCharsets.UTF_8);
+            System.out.println("READALOUD summary text: " + plain.replace("\n", " | "));
+            assertTrue(plain, plain.startsWith("Notes: App Test Memo\n") && plain.contains("Colours: Yellow = Important") && plain.contains("PAGE 1") && plain.contains("“Cash stayed strong.”\n  Note: Ask the board about the buffer\n  Important"));
+            // The choice is remembered for next time.
+            click(".notes-summary");
+            String again = waitFor("the summary dialog again", "[].map.call(document.querySelectorAll('.summary-dialog .chip[aria-pressed=true]'),function(c){return c.textContent}).join(' + ')", 10_000);
+            assertEquals("Plain text + By page", again);
+            for (Uri u : new Uri[] {docx, pdfUri, txtUri}) cr.delete(u, null, null);
+        }
+    }
+
     private static String decode(String v) {
         try {
             Object o = new org.json.JSONTokener(v).nextValue();

@@ -8,7 +8,7 @@
 // Restoring never removes anything: documents the tablet does not have are
 // added, and for documents it already has the two sides are combined.
 import { getDoc, getFile, getSetting, getText, listAnnotations, listDocs, putAnnotation, saveNewDoc, setSetting, updateDoc } from './db';
-import { replaceSettings, settings, updateSettings, type Settings } from './settings';
+import { cleanMeanings, replaceSettings, settings, updateSettings, type Settings } from './settings';
 import { RUN_FIELDS, type Annotation, type Bookmark, type DocMeta, type DocText, type MarkKind, type PageText } from './types';
 import { buildZip, readZip, ZipError, type ZipEntry, type ZipInput } from './zip';
 
@@ -408,6 +408,13 @@ export async function restoreBackup(
     } catch (e) {
       console.warn('[backup] could not restore the settings', e);
     }
+  } else if (b.hasSettings) {
+    // What the colours mean belongs to the marks: it comes back even when the other settings stay as they are.
+    try {
+      const saved = cleanMeanings((JSON.parse(await need(SETTINGS).text()) as Partial<Settings>)?.colorMeanings);
+      const mine = settings().colorMeanings;
+      if (Object.keys(saved).some((c) => !mine[c])) updateSettings({ colorMeanings: { ...saved, ...mine } });
+    } catch { /* the marks are back; their colours simply have no names */ }
   }
   // Every folder a document sits in is listed (the list may come from the backup's settings or from here).
   const folders = [...settings().folders];

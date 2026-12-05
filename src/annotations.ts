@@ -1,7 +1,6 @@
 // Pure helpers for highlights and comments (no browser APIs).
 import type { TextModel } from './textmodel';
-import { colorLabel } from './colors';
-import { isTextMark, kindOf, type Annotation, type InkStroke, type MarkKind, type TextRange } from './types';
+import { isTextMark, type Annotation, type InkStroke, type MarkKind, type TextRange } from './types';
 
 export const KIND_LABEL: Record<MarkKind, string> = {
   highlight: 'Highlight', underline: 'Underline', strike: 'Strike-through', ink: 'Drawing', note: 'Sticky note',
@@ -121,28 +120,6 @@ export function reanchor(model: TextModel, list: Annotation[]): { moved: Annotat
     (found ? moved : lost).push(a);
   }
   return { moved, lost };
-}
-
-export function notesMarkdown(title: string, list: Annotation[]): string {
-  const marks = list.filter((a) => kindOf(a) !== 'ink');
-  const drawings = list.length - marks.length;
-  const lines = [`# Notes: ${title}`, '', `_${marks.length} mark${marks.length === 1 ? '' : 's'}${drawings ? ` and ${drawings} pen stroke${drawings === 1 ? '' : 's'}` : ''}, exported from ReadAloud on ${new Date().toISOString().slice(0, 10)}_`, ''];
-  let page = -1;
-  for (const a of [...marks].sort(compareAnnotations)) {
-    if (a.page !== page) {
-      page = a.page;
-      lines.push(`## Page ${page}`, '');
-    }
-    const note = a.comment.trim().replace(/\n+/g, ' ');
-    if (kindOf(a) === 'note') {
-      lines.push(`**Sticky note:** ${note || '(empty)'}`, '');
-      continue;
-    }
-    lines.push(`> ${a.quote}`, '');
-    const meta = `*${colorLabel(a.color, kindOf(a) === 'highlight')} ${KIND_LABEL[kindOf(a)].toLowerCase()}*`;
-    lines.push(note ? `**Note:** ${note} (${meta})` : meta, '');
-  }
-  return lines.join('\n');
 }
 
 // ---------- pen strokes ----------

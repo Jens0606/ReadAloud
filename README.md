@@ -55,7 +55,8 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 | **Storage** | See how much space the documents, the prepared audio and the voices take, and delete prepared audio per document or all at once. |
 | **Marking tools** | A floating panel you can drag anywhere: highlighter, underline, strike-through, a pen for drawing, sticky notes, an eraser, undo and redo. Twelve colours for each, plus colours you mix yourself; each tool keeps its colour. |
 | **S Pen** | Drag the pen across words to mark exactly those words; anywhere that is not text, the pen scrolls. Fingers always scroll (or can be allowed to mark too). Reading aloud never stops while you mark. |
-| **Notes** | Add a note to any mark, see everything in the notes panel, jump to it with a tap. |
+| **Notes** | Add a note to any mark, see everything in the notes panel, jump to it with a tap. Search your notes, show one colour or one kind of mark, or only the marks you wrote a note on. |
+| **Colour meanings** | Give each colour a meaning (yellow = "Important", green = "Follow up"). The meaning shows in the notes list, wherever you pick a colour, and in the summary. |
 | **Go to** | A chapter list (from the PDF, or found from its headings), a page-number box, and a "Go back" button after every jump. Listening moves to where you go. |
 | **Bookmarks** | Tap the ribbon to mark the page you are on; name your bookmarks and return to them from the Go to panel. |
 | **Backgrounds** | White, paper (with a faint e-reader grain), cream, sepia, soft green, grey, dark, black, or any colour of your own. The PDF pages take the colour too; dark backgrounds turn the page into light print on dark. |
@@ -63,7 +64,7 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 | **Fonts and spacing** | Four reading fonts (including a book face and a dyslexia-friendly one), text size, line spacing and line length. |
 | **Full screen** | Hides every bar so only the document shows. |
 | **Search** | Find a word or a name: every place is marked on the page and listed with its page number. Capitals and accents do not matter. |
-| **Export** | Save a copy of the PDF **with your highlights, drawings and notes in it**, or your notes as a text file. |
+| **Export** | Save a copy of the PDF **with your highlights, drawings and notes in it**, or a **summary of your notes** as a Word document, a PDF or plain text, in page order or grouped by colour. |
 | **Scanned PDFs** | Text is recognised on the device (OCR). |
 | **Private and offline** | Documents, audio, highlights and settings stay on the device. |
 
@@ -95,8 +96,10 @@ Built with Vite + TypeScript, [pdf.js](https://mozilla.github.io/pdf.js/) (pages
 
 A backup (`src/backup.ts`) is a plain ZIP written by a small built-in writer (`src/zip.ts`) that never holds the library in memory: the PDFs sit in `documents/` under their titles, and `data/<id>/` holds each document's record, text, cover and marks. Restoring checks every record, verifies each PDF against its fingerprint, and merges with what is already there.
 
+The summary of notes (`src/notes-summary.ts`) is worked out once and then written as text, as a Word document (a few XML files zipped with the same built-in ZIP writer) or as a PDF (pdf-lib, own line breaking and page breaks), so all three say the same thing. Filtering the notes list is plain logic in `src/notes-filter.ts`.
+
 What the voice says for each sentence (parts left out, citations removed, pronunciation fixes) is decided in one place, `src/spoken.ts`. Stored audio carries a fingerprint of the wording it was made for, so a change re-makes only the sentences it affects.
 
-Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, real stylus input for the marking tools, chapters, bookmarks and search, the reading-comfort settings, and listening: parts left out, the media notification and headphone buttons, reading with the screen off, the sleep timer, and the library: folders, search, storage, and a backup that is checked with Android's own ZIP reader and restored).
+Tests: `npm test` (web logic), `./gradlew :app:testDebugUnitTest` (engine), and `.github/workflows/android-test.yml` runs the whole app on an Android emulator (voice, preparation, playback, highlights, export, crash recovery, heat pause, real stylus input for the marking tools, chapters, bookmarks and search, the reading-comfort settings, and listening: parts left out, the media notification and headphone buttons, reading with the screen off, the sleep timer, and the library: folders, search, storage, and a backup that is checked with Android's own ZIP reader and restored, and the notes: search, colour meanings, and the summary as Word, PDF and text, each read back from the tablet's Downloads).
 
 Pushing to `main` deploys the website (`deploy.yml`) and builds the app (`android.yml`).

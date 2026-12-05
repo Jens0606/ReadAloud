@@ -3,6 +3,7 @@
 import { colorLabel, hexOf, HIGHLIGHT_COLORS, hslHex, INK_COLORS, shownColor } from '../colors';
 import { isColorTool, onSettings, PEN_WIDTHS, settings, updateSettings, type ColorTool, type Tool } from '../settings';
 import { h, icon } from './dom';
+import { legend, openMeanings } from './meanings';
 
 interface Options {
   host: HTMLElement;
@@ -244,7 +245,11 @@ export class ToolPanel {
     const s = settings();
     const current = hexOf(s.toolColors[tool]);
     const light = tool === 'highlight' || tool === 'note';
-    const dot = (css: string, label: string) => {
+    // Pen drawings are not told apart by colour; the other tools show what each colour stands for.
+    const meanings = tool === 'pen' ? {} : s.colorMeanings;
+    const dot = (css: string, name: string) => {
+      const meaning = meanings[hexOf(css)];
+      const label = meaning ? `${name}: ${meaning}` : name;
       const b = h('button', {
         class: 'ann-dot' + (hexOf(css) === current ? ' on' : ''), type: 'button', 'aria-label': label, title: label,
         style: `--c:${lookOf(tool, css)}`,
@@ -274,6 +279,17 @@ export class ToolPanel {
       parts.push(drop);
     }
     if (this.mixing) parts.push(this.mixer(tool));
+
+    if (tool !== 'pen' && !this.mixing) {
+      const offered = [...(light ? HIGHLIGHT_COLORS : INK_COLORS).map((c) => c.css), ...s.customColors];
+      parts.push(legend(offered.map((c) => ({ key: c, color: lookOf(tool, c) }))));
+      const name = h('button', { class: 'btn small', type: 'button' }, icon('edit'), 'What the colours mean…');
+      name.onclick = async () => {
+        await openMeanings([{ key: current, color: lookOf(tool, current), name: colorLabel(current, light) }]);
+        if (!this.fly.hidden) this.renderFly();
+      };
+      parts.push(name);
+    }
 
     if (tool === 'pen') {
       const widths = PEN_WIDTHS.map((w, i) => {
