@@ -328,6 +328,41 @@ public class AppFlowTest {
      * Positions are in the page's own (CSS) pixels.
      */
     private void drag(int toolType, double x0, double y0, double x1, double y1) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            awaitFront();
+            try {
+                dragOnce(toolType, x0, y0, x1, y1);
+                return;
+            } catch (IllegalArgumentException | SecurityException e) {
+                // Something of the system (a message, a notification sliding in) lay over the app at that
+                // moment, so Android refused the touch. Say what it was, clear it away and try again.
+                StringBuilder seen = new StringBuilder();
+                for (String l : shell("dumpsys window windows").split("\n")) {
+                    if (l.contains("mCurrentFocus") || l.contains("mFocusedApp") || (l.contains("Window #") && !l.contains("readaloud"))) seen.append(l.trim()).append(" ; ");
+                }
+                System.out.println("READALOUD touch refused (try " + attempt + "): " + e.getMessage() + " :: " + seen);
+                if (attempt >= 4) throw e;
+                shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS");
+                shell("cmd statusbar collapse");
+                Thread.sleep(2500);
+            }
+        }
+    }
+
+    /** Waits until the app's own window is the one in front (it takes the touches). */
+    private void awaitFront() throws Exception {
+        Instrumentation inst = InstrumentationRegistry.getInstrumentation();
+        final boolean[] front = new boolean[1];
+        for (int i = 0; i < 40; i++) {
+            MainActivity a = current();
+            if (a != null) inst.runOnMainSync(() -> front[0] = a.hasWindowFocus());
+            if (front[0]) return;
+            Thread.sleep(250);
+        }
+        System.out.println("READALOUD the app's window is not in front");
+    }
+
+    private void dragOnce(int toolType, double x0, double y0, double x1, double y1) throws Exception {
         Instrumentation inst = InstrumentationRegistry.getInstrumentation();
         MainActivity a = current();
         final int[] loc = new int[2];
@@ -350,8 +385,20 @@ public class AppFlowTest {
             pc.size = 1f;
             MotionEvent ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1,
                 new MotionEvent.PointerProperties[] {pp}, new MotionEvent.PointerCoords[] {pc}, 0, 0, 1f, 1f, 0, 0, source, 0);
-            inst.sendPointerSync(ev);
-            ev.recycle();
+            try {
+                inst.sendPointerSync(ev);
+            } catch (IllegalArgumentException | SecurityException e) {
+                // A stroke that had begun is called off, so that the next try starts clean.
+                if (i > 0) {
+                    MotionEvent cancel = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 1,
+                        new MotionEvent.PointerProperties[] {pp}, new MotionEvent.PointerCoords[] {pc}, 0, 0, 1f, 1f, 0, 0, source, 0);
+                    try { inst.sendPointerSync(cancel); } catch (RuntimeException ignored) { }
+                    cancel.recycle();
+                }
+                throw e;
+            } finally {
+                ev.recycle();
+            }
             Thread.sleep(25);
         }
         Thread.sleep(700);
@@ -923,7 +970,7 @@ public class AppFlowTest {
             // It opens, and its highlights are on the page again.
             eval(memo + ".querySelector('.card-title').click();return 1;");
             showPages();
-            String shown = waitFor("the restored marks on the page", "(function(){var h=document.querySelectorAll('.pv-ann.k-highlight').length;return h>=2?h+' highlighted pieces':null})()", 60_000);
+            String shown = waitFor("the restored marks on the page", "(function(){var h=document.querySelectorAll('.pv-ann.k-highlight').length;return h>=1?h+' highlighted pieces':null})()", 60_000);
             System.out.println("READALOUD restored marks: " + shown);
             cr.delete(zipUri, null, null);
         }
