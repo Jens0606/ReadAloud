@@ -115,6 +115,8 @@ const FRONT_BACK = /^(table of contents|contents|introduction|preface|foreword|p
 
 interface Candidate {
   para: number;
+  /** every paragraph the heading fills ("Chapter 3" and its name on the next line are two) */
+  paras: number[];
   page: number;
   title: string;
   /** type size compared with the body text (1 = same) */
@@ -122,8 +124,10 @@ interface Candidate {
   named: boolean;
 }
 
-/** Finds headings in the text itself, for documents without an outline. */
-export function detectChapters(doc: DocText, model: TextModel): Chapter[] {
+interface Found { title: string; level: number; page: number; sentence: number; paras: number[] }
+
+/** Finds headings in the text itself, from type size and wording. */
+function findHeadings(doc: DocText, model: TextModel): Found[] {
   // The size most of the text is set in, and the size of each paragraph.
   const sizeChars = new Map<number, number>();
   const paraSize = new Map<number, number>();
@@ -160,7 +164,7 @@ export function detectChapters(doc: DocText, model: TextModel): Chapter[] {
     const ratio = body > 0 && size ? size / body : 1;
     const named = (NAMED.test(text) && text.length <= 100) || (FRONT_BACK.test(text.replace(/[.:]$/, '')) && ratio >= 0.98);
     const big = ratio >= 1.15 && !/[.,;]$/.test(text) && text.split(' ').length <= 18;
-    if (named || big) found.push({ para: p.index, page: p.page, title: text, ratio, named });
+    if (named || big) found.push({ para: p.index, paras: [p.index], page: p.page, title: text, ratio, named });
   }
 
   // "Chapter 3" on one line and its name on the next are one heading.
@@ -171,6 +175,7 @@ export function detectChapters(doc: DocText, model: TextModel): Chapter[] {
     if (next && next.para === c.para + 1 && next.page === c.page && NAMED_ONLY.test(c.title) && !NAMED.test(next.title)) {
       c.title = `${c.title.replace(/[.:]$/, '')}: ${next.title}`;
       c.ratio = Math.max(c.ratio, next.ratio);
+      c.paras = [...c.paras, ...next.paras];
       i++;
     }
     joined.push(c);
@@ -208,15 +213,26 @@ export function detectChapters(doc: DocText, model: TextModel): Chapter[] {
     return Math.max(0, Math.min(2, idx - main));
   };
 
-  let out = kept.map((c) => ({
+  return kept.map((c) => ({
     title: cleanTitle(c.title),
     level: levelOf(c),
     page: c.page,
     sentence: model.paras[c.para].firstSentence,
+    paras: c.paras,
   }));
+}
+
+/** Finds headings in the text itself, for documents without an outline. */
+export function detectChapters(doc: DocText, model: TextModel): Chapter[] {
+  let out: Chapter[] = findHeadings(doc, model).map(({ title, level, page, sentence }) => ({ title, level, page, sentence }));
   // A very long list is easier to use without its smallest headings.
   for (let max = 1; out.length > 300 && max >= 0; max--) out = out.filter((c) => c.level <= max);
   return out.slice(0, MAX_CHAPTERS);
+}
+
+/** The paragraphs of a PDF that are headings, with their level (0–2), so the text view can show them larger. */
+export function detectHeadings(doc: DocText, model: TextModel): [number, number][] {
+  return findHeadings(doc, model).flatMap((f) => f.paras.map((p): [number, number] => [p, f.level]));
 }
 
 /** Documents that are not PDFs keep a list of their headings: these are the chapters. */

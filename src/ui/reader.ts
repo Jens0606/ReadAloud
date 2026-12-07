@@ -1,6 +1,6 @@
 import { getDoc, getFile, getText, updateDoc } from '../db';
 import { newId } from '../annotations';
-import { chapterAt, detectChapters, firstSentenceOfPage, headingChapters, mainChapters, outlineChapters, type Chapter } from '../chapters';
+import { chapterAt, detectChapters, detectHeadings, firstSentenceOfPage, headingChapters, mainChapters, outlineChapters, type Chapter } from '../chapters';
 import { Finder } from '../search';
 import { exportHighlightedPdf, ProtectedPdfError } from '../export-pdf';
 import { openPdf } from '../extract';
@@ -353,7 +353,7 @@ class ReaderView implements ReaderControls {
     }
     if (!next) {
       kind = 'text';
-      next = new TextView(this.model, this.bionic, this.text.headings ? new Map(this.text.headings) : undefined);
+      next = new TextView(this.model, this.bionic, new Map(this.text.headings ?? this.pdfHeadings()));
     }
     this.annotator?.detach();
     this.view?.destroy();
@@ -484,6 +484,18 @@ class ReaderView implements ReaderControls {
     if (tab) this.nav.setTab(tab);
     if (this.nav.tab === 'chapters') this.loadChapters();
     this.updateWhere();
+  }
+
+  private foundHeadings: [number, number][] | null = null;
+  /** The headings of a PDF, found from the size of its type (the text view shows them larger). */
+  private pdfHeadings(): [number, number][] {
+    if (!this.isPdf) return [];
+    try {
+      return (this.foundHeadings ??= detectHeadings(this.text, this.model));
+    } catch (e) {
+      console.warn('[reader] could not find the headings', e);
+      return [];
+    }
   }
 
   /** The PDF's own chapter list, or headings found in the text. Looked up once, when first needed. */

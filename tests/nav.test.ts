@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chapterAt, cleanTitle, detectChapters, firstSentenceOfPage, mainChapters, outlineChapters, pageOfSentence } from '../src/chapters';
+import { chapterAt, cleanTitle, detectChapters, detectHeadings, firstSentenceOfPage, mainChapters, outlineChapters, pageOfSentence } from '../src/chapters';
 import { Finder, fold } from '../src/search';
 import { buildModel } from '../src/textmodel';
 import type { DocText, PageText } from '../src/types';
@@ -211,5 +211,24 @@ describe('the chapters the chapter buttons step through', () => {
   it('gives back what there is when there is hardly anything', () => {
     expect(mainChapters([])).toEqual([]);
     expect(mainChapters([c('Only', 0, 0)]).length).toBe(1);
+  });
+});
+
+describe('headings shown in the text view of a PDF', () => {
+  const doc: DocText = {
+    id: 'h', geom: 1,
+    pages: [
+      page(1, [['Treasury Handbook', 30], ['Second edition', 12]]),
+      page(2, [['Chapter 1', 18], ['Why Cash Matters', 18], [BODY, 12], ['1.1 Forecasting', 14.5], [BODY, 12]]),
+      page(3, [[BODY, 12], ['Chapter 2: Risk', 18], [BODY, 12]]),
+    ],
+  };
+  const model = buildModel(doc);
+  it('marks every paragraph of a heading, with its level, and nothing else', () => {
+    const marked = new Map(detectHeadings(doc, model));
+    const texts = [...marked.keys()].map((i) => model.paras[i].text);
+    expect(texts).toEqual(['Treasury Handbook', 'Chapter 1', 'Why Cash Matters', '1.1 Forecasting', 'Chapter 2: Risk']);
+    expect(marked.get(model.paras.findIndex((p) => p.text === 'Chapter 1'))).toBe(0);
+    expect(marked.get(model.paras.findIndex((p) => p.text === '1.1 Forecasting'))).toBeGreaterThan(0);
   });
 });
