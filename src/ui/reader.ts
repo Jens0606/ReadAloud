@@ -38,6 +38,8 @@ import { buildModel, type TextModel } from '../textmodel';
 import type { DocMeta } from '../types';
 import { loadVoices, pickVoice, speechSupported } from '../voices';
 import { h, icon, toast } from './dom';
+import { ambient } from '../music/ambient';
+import { openSound } from './sound';
 import { openSettings, openSpeed, formatRate, type ReaderControls } from './reader-settings';
 
 export type Dispose = () => void;
@@ -143,6 +145,9 @@ class ReaderView implements ReaderControls {
   private sleepDue = 0;
   private sleepTick: ReturnType<typeof setInterval> | null = null;
   private sleepBtn!: HTMLButtonElement;
+  private musicBtn!: HTMLButtonElement;
+  private unsubAmbient: (() => void) | null = null;
+  private unsubVolume: (() => void) | null = null;
 
   constructor(private root: HTMLElement, private meta: DocMeta, private text: DocText, private model: TextModel) {
     this.geo = new Geometry(text, model);
@@ -173,6 +178,11 @@ class ReaderView implements ReaderControls {
       this.native.voiceName = settings().nativeVoice;
     }
     const start = Math.min(meta.position, Math.max(0, model.sentences.length - 1));
+    const applyVolume = () => {
+      for (const n of [this.device, this.builtin, this.native]) if (n) n.volume = settings().voiceVolume;
+    };
+    applyVolume();
+    this.unsubVolume = onSettings(applyVolume);
     for (const n of [this.device, this.builtin, this.native]) {
       if (!n) continue;
       n.rate = settings().rate;
@@ -283,6 +293,8 @@ class ReaderView implements ReaderControls {
     this.builtin.destroy();
     this.native?.destroy();
     this.media.stop();
+    this.unsubAmbient?.();
+    this.unsubVolume?.();
     if (this.sleepTick) clearInterval(this.sleepTick);
     this.releaseWakeLock();
     this.annotator.destroy();
@@ -929,10 +941,12 @@ class ReaderView implements ReaderControls {
     } else if (s.chapterEnd !== null && atSentence && this.narrator.index >= s.chapterEnd) stop = true;
     if (!stop) return;
     const was = this.narrator.playing;
+    const music = ambient.playing;
+    if (music) ambient.stop();
     this.setSleep(null);
     if (was) {
       this.narrator.pause();
-      toast('Sleep timer: reading has stopped. Your place is saved.', 8000, 'sleep');
+      toast(music ? 'Sleep timer: reading and the background sound have stopped. Your place is saved.' : 'Sleep timer: reading has stopped. Your place is saved.', 8000, 'sleep');
     }
   }
 
@@ -1031,6 +1045,9 @@ class ReaderView implements ReaderControls {
     const fwd30 = h('button', { class: 'icon-btn big', type: 'button', 'aria-label': 'Forward 30 seconds', title: 'Forward 30 seconds' }, icon('fwd30'));
     const chapPrev = h('button', { class: 'icon-btn chap', type: 'button', 'aria-label': 'Previous chapter', title: 'Previous chapter' }, icon('chapPrev'));
     const chapNext = h('button', { class: 'icon-btn chap', type: 'button', 'aria-label': 'Next chapter', title: 'Next chapter' }, icon('chapNext'));
+    this.musicBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Sound: alpha waves and music', title: 'Sound: alpha waves and music', 'aria-pressed': String(ambient.playing) }, icon('music'));
+    this.musicBtn.onclick = () => openSound();
+    this.unsubAmbient = ambient.onChange(() => this.musicBtn.setAttribute('aria-pressed', String(ambient.playing)));
     this.sleepBtn = h('button', { class: 'icon-btn sleep', type: 'button', 'aria-label': 'Sleep timer', title: 'Sleep timer', 'aria-pressed': 'false' }, icon('moon'), h('span', { class: 'sleep-left' }));
     back30.onclick = () => this.skipTime(-30);
     fwd30.onclick = () => this.skipTime(30);
@@ -1071,7 +1088,7 @@ class ReaderView implements ReaderControls {
       h('div', { class: 'player-row' },
         h('div', { class: 'player-side' }, this.status),
         h('div', { class: 'player-main' }, chapPrev, back30, prev, this.playBtn, next, fwd30, chapNext),
-        h('div', { class: 'player-side end' }, this.sleepBtn, this.speedBtn, this.followBtn, voiceBtn),
+        h('div', { class: 'player-side end' }, this.musicBtn, this.sleepBtn, this.speedBtn, this.followBtn, voiceBtn),
       ),
     );
 

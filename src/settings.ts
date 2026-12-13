@@ -81,6 +81,16 @@ export interface Settings {
   effort: Effort;
   /** Only prepare audio while the tablet is charging. */
   prepOnlyCharging: boolean;
+  /** How loud the reading voice is (0–1), separate from the background sound. */
+  voiceVolume: number;
+  /** Background sound: alpha waves and built-in classical pieces, each with its own volume. */
+  musicAlpha: boolean;
+  alphaVolume: number;
+  alphaStyle: 'binaural' | 'pulse';
+  musicClassical: boolean;
+  classicalVolume: number;
+  /** 'all', or the id of one piece. */
+  classicalPiece: string;
 }
 
 export type Effort = 'gentle' | 'balanced' | 'fast';
@@ -143,6 +153,13 @@ const DEFAULTS: Settings = {
   libSort: 'opened',
   effort: 'balanced',
   prepOnlyCharging: false,
+  voiceVolume: 1,
+  musicAlpha: true,
+  alphaVolume: 0.5,
+  alphaStyle: 'binaural',
+  musicClassical: false,
+  classicalVolume: 0.5,
+  classicalPiece: 'all',
 };
 
 let current: Settings = { ...DEFAULTS };
@@ -176,6 +193,11 @@ function complete(saved: Partial<Settings>): Settings {
   out.colorMeanings = cleanMeanings(saved.colorMeanings);
   if (!['docx', 'pdf', 'text'].includes(out.summaryFormat)) out.summaryFormat = 'docx';
   if (out.summaryArrange !== 'colour') out.summaryArrange = 'page';
+  const unit = (v: number, fallback: number) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
+  out.voiceVolume = unit(out.voiceVolume, 1);
+  out.alphaVolume = unit(out.alphaVolume, 0.5);
+  out.classicalVolume = unit(out.classicalVolume, 0.5);
+  if (out.alphaStyle !== 'pulse') out.alphaStyle = 'binaural';
   // The eraser and the one-shot sticky note never stay on between visits.
   if (out.tool === 'eraser' || out.tool === 'note') out.tool = 'hand';
   // Browser speech is not available in the app, the tablet engine not on the website.

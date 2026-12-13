@@ -65,6 +65,8 @@ const ICONS: Record<string, string> = {
   return: '<path d="M9 7L4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 5 5v2"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
+  volume: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M15.500 9a4 4 0 0 1 0 6"/>',
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>',
   moon: '<path d="M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z"/>',
   back30: '<path d="M12 5.500V2.200L7.800 5.500 12 8.800V5.500a7 7 0 1 1-7 7"/><text x="12" y="15.700" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui, sans-serif">30</text>',
   fwd30: '<path d="M12 5.500V2.200l4.200 3.300L12 8.800V5.500a7 7 0 1 0 7 7"/><text x="12" y="15.700" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui, sans-serif">30</text>',

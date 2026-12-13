@@ -842,3 +842,10 @@ body:has(.immersive) #toasts { bottom: 84px; }
 .update-text small { color: var(--muted); line-height: 1.4; }
 .update-actions { display: flex; gap: 10px; }
 .update-actions .btn .icon { width: 18px; height: 18px; }
+
+/* sound: alpha waves, music, voice volume */
+.vol-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+.vol-label { display: flex; align-items: center; gap: 8px; font-size: 0.95rem; color: var(--muted, inherit); }
+.vol-label svg { width: 20px; height: 20px; }
+.sound-play { width: 100%; justify-content: center; }
+.sound-state:empty { display: none; }

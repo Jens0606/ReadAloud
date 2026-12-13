@@ -1544,6 +1544,55 @@ public class AppFlowTest {
         prep.core.start();
     }
 
+    private static final String MUSIC_EL = "document.querySelector('audio[data-ambient]')";
+
+    @Test
+    public void k_backgroundSound_alphaWavesAndClassical_playOnWithTheScreenOff() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            waitFor("the library screen", "document.querySelector('.topbar .brand')", 60_000);
+            eval("var d=document.querySelector('dialog.tour-dialog');if(d)d.close();return 1");
+            click("button[aria-label='Sound: alpha waves and music']");
+            waitFor("the sound sheet", "document.querySelector('dialog.sheet .sound-play')", 10_000);
+            // alpha waves are on by default; start them
+            click(".sound-play");
+            waitFor("the alpha waves to play", "(function(){var a=" + MUSIC_EL + ";return a&&!a.paused&&a.currentTime>1})()", 30_000);
+            assertEquals("\"true\"", eval("return document.querySelector('.sound-play').getAttribute('aria-pressed')"));
+            // classical music on top, for all pieces
+            eval("var rows=[].slice.call(document.querySelectorAll('dialog.sheet label.toggle-row'));var r=rows.filter(function(x){return x.textContent.indexOf('Classical')>=0})[0];r.querySelector('input').click();return 1");
+            waitFor("the classical music to be ready", "document.querySelector('.sound-state') && document.querySelector('.sound-state').textContent.indexOf('Getting')<0 && document.querySelector('.sound-state').textContent.indexOf('Playing')==0", 60_000);
+            // the voice slider and the two music sliders are separate controls
+            assertEquals("3", eval("return document.querySelectorAll('dialog.sheet input[type=range]').length"));
+            double t1 = num(MUSIC_EL + ".currentTime");
+            Thread.sleep(3000);
+            double t2 = num(MUSIC_EL + ".currentTime");
+            System.out.println("READALOUD sound: playing " + t1 + " -> " + t2);
+            assertTrue("the sound keeps playing", t2 > t1 + 2);
+
+            // the screen goes off: the sound carries on
+            MainActivity pinned = current();
+            try {
+                double before = num(MUSIC_EL + ".currentTime");
+                shell("input keyevent 223");
+                Thread.sleep(8000);
+                android.os.PowerManager pm = (android.os.PowerManager) pinned.getSystemService(android.content.Context.POWER_SERVICE);
+                boolean off = !pm.isInteractive();
+                double during = num(MUSIC_EL + ".currentTime");
+                System.out.println("READALOUD sound with the screen off: " + off + "; " + before + " -> " + during + "; paused " + eval("return " + MUSIC_EL + ".paused"));
+                assertTrue("the screen was off", off);
+                assertTrue("the sound carried on with the screen off", during > before + 5);
+            } finally {
+                shell("input keyevent 224");
+                shell("wm dismiss-keyguard");
+                shell("input keyevent 82");
+            }
+            // pause it
+            long end = System.currentTimeMillis() + 30_000;
+            while (current() == null && System.currentTimeMillis() < end) Thread.sleep(300);
+            click(".sound-play");
+            waitFor("the sound to stop", "!" + MUSIC_EL, 10_000);
+        }
+    }
+
     private static String decode(String v) {
         try {
             Object o = new org.json.JSONTokener(v).nextValue();

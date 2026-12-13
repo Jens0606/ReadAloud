@@ -126,6 +126,8 @@ export class Narrator implements NarratorLike {
   index = 0;
   playing = false;
   rate = 1;
+  /** 0–1, set from the volume slider (applies from the next sentence). */
+  volume = 1;
   voice: SpeechSynthesisVoice | null = null;
   /** True once the engine has sent at least one word-boundary event. */
   wordBoundaries = false;
@@ -242,6 +244,7 @@ export class Narrator implements NarratorLike {
     const u = new SpeechSynthesisUtterance(text);
     applyVoice(u, this.voice, this.mode);
     u.rate = this.rate;
+    u.volume = this.volume;
     let started = false;
     u.onstart = () => {
       started = true;

@@ -46,6 +46,8 @@ export class NativeNarrator implements NarratorLike {
   index = 0;
   playing = false;
   rate = 1;
+  /** 0–1, set from the volume slider. */
+  volume = 1;
   /** Voice name chosen by the user (null = engine default). */
   voiceName: string | null = null;
 
@@ -173,6 +175,7 @@ export class NativeNarrator implements NarratorLike {
         lang: opts.lang,
         voice: opts.voice,
         rate: this.rate,
+        volume: this.volume,
         queueStrategy: first ? QueueStrategy.Flush : QueueStrategy.Add,
       }).then(
         () => this.done(next, token),

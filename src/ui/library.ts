@@ -18,6 +18,8 @@ import { settings, updateSettings, type LibSort } from '../settings';
 import { continueReading, folderCounts, folderName, inFilter, searchDocs, sortDocs, type FolderFilter } from '../library';
 import { voiceSetupDialog } from './voice-setup';
 import { openPrepSettings } from './prep-settings';
+import { ambient } from '../music/ambient';
+import { openSound } from './sound';
 import { openStorage, restoreFromFile } from './storage';
 import { lastBackup } from '../backup';
 
@@ -108,6 +110,9 @@ export async function renderLibrary(root: HTMLElement) {
   const helpBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'How ReadAloud works', title: 'How ReadAloud works' }, icon('help'));
   helpBtn.onclick = () => showTour();
 
+  const musicBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Sound: alpha waves and music', title: 'Sound: alpha waves and music', 'aria-pressed': String(ambient.playing) }, icon('music'));
+  musicBtn.onclick = () => openSound();
+  ambient.onChange(() => { if (musicBtn.isConnected) musicBtn.setAttribute('aria-pressed', String(ambient.playing)); });
   const prepBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Audio preparation settings', title: 'Audio preparation' }, icon('settings'));
   prepBtn.onclick = () => openPrepSettings();
   const storageBtn = h('button', { class: 'btn storage-btn', type: 'button', 'aria-label': 'Storage and backup', title: 'Storage and backup' }, icon('box'), h('span', {}, 'Backup'));
@@ -134,6 +139,7 @@ export async function renderLibrary(root: HTMLElement) {
       h('h1', { class: 'brand' }, icon('book'), 'ReadAloud'),
       h('div', { class: 'spacer' }),
       helpBtn,
+      musicBtn,
       prepBtn,
       storageBtn,
       isApp ? null : h('a', {

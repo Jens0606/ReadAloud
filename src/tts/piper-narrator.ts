@@ -28,6 +28,15 @@ export class PiperNarrator implements NarratorLike {
   rate = 1;
   voiceId: string | null = null;
 
+  /** 0–1, set from the volume slider. */
+  set volume(v: number) {
+    this.audio.volume = Math.min(1, Math.max(0, v));
+  }
+
+  get volume(): number {
+    return this.audio.volume;
+  }
+
   private audio = new Audio();
   private clips = new Map<number, Promise<Clip | null>>();
   private urls = new Map<number, string>();

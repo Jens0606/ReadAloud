@@ -32,6 +32,7 @@ const steps = (): Step[] => [
     text: [
       'Open a document and tap the play button. The sentence being read is marked, and tapping any sentence starts reading there.',
       'Next to it: back and forward 30 seconds, previous and next chapter, the speed, and a moon for the sleep timer. Reading carries on with the screen off.',
+      'The music note opens Sound: calm alpha waves for focus and built-in classical pieces, each with its own volume slider, separate from the voice. It works with no internet.',
     ],
   },
   {
