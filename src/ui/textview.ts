@@ -149,6 +149,15 @@ export class TextView implements DocView {
     this.quiet = new Set(paras);
   }
 
+  private hidden = new Set<number>();
+
+  /** Takes paragraphs out of the text view altogether (page numbers, repeated headings). */
+  setHidden(paras: Set<number>) {
+    for (const p of this.hidden) if (!paras.has(p)) this.paraEls[p]?.classList.remove('gone');
+    for (const p of paras) this.paraEls[p]?.classList.add('gone');
+    this.hidden = new Set(paras);
+  }
+
   /** The first pages are ready before anything is shown, so the text does not change under the reader's eyes. */
   mounted() {
     for (const sec of this.sections.slice(0, 2)) this.loadPictures(sec);

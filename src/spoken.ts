@@ -632,6 +632,13 @@ export class Spoken {
     return out;
   }
 
+  /** Page numbers and headings repeated on every page. */
+  runningParas(): Set<number> {
+    const out = new Set<number>();
+    this.layout.kind.forEach((k, p) => { if (k === KIND.running) out.add(p); });
+    return out;
+  }
+
   /** Reads the paragraph of sentence i after all (until the document is closed). */
   force(i: number) {
     const s = this.model.sentences[i];

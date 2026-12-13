@@ -184,6 +184,13 @@ export async function openSettings(ctrl: ReaderControls, focusTrouble = false) {
     h('label', { class: 'toggle-row' }, h('span', {}, 'Follow along (scroll automatically to the sentence being read)'), follow),
   );
 
+  const pageNums = h('input', { type: 'checkbox', class: 'switch', checked: settings().showPageNumbers, 'aria-label': 'Show page numbers in the text view' });
+  pageNums.onchange = () => updateSettings({ showPageNumbers: pageNums.checked });
+  const pageNumsRow = h('label', { class: 'toggle-row' },
+    h('span', {}, h('strong', {}, 'Page numbers in the text view'), h('small', {}, 'Off: the text runs on from heading to heading, like a book without page numbers, and the book’s name printed on every page is not shown. On: each page starts with “Page 12”, and those printed lines are shown.')),
+    pageNums);
+  followSection.append(pageNumsRow);
+
   // ----- What the voice leaves out -----
   type SkipKey = 'skipFootnotes' | 'skipTables' | 'skipCitations' | 'skipContents' | 'skipRunning';
   const skipRow = (key: SkipKey, title: string, desc: string) => {

@@ -64,6 +64,7 @@ export interface DocView {
   setBookmarks(pages: number[]): void;
   /** Text view only: shows the paragraphs that are left out when reading aloud in grey. */
   setQuiet?(paras: Set<number>): void;
+  setHidden?(paras: Set<number>): void;
   /** Called once the view's element has been added to the page. */
   mounted?(): void;
   destroy(): void;

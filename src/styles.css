@@ -564,6 +564,9 @@ body:has(.player) #toasts { bottom: var(--toast-bottom, 150px); }
 .icon-btn.bm[aria-pressed='true'] .icon { fill: currentColor; }
 .pv-bookmark { position: absolute; z-index: 3; top: -3px; right: max(14px, calc(var(--s) * 22px)); color: #d92d20; pointer-events: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35)); }
 .pv-bookmark .icon { display: block; width: max(24px, calc(var(--s) * 20px)); height: max(32px, calc(var(--s) * 27px)); fill: currentColor; }
+.hide-pages .page-marker:not(.bookmarked) { display: none; }
+.hide-pages .page { margin-bottom: 0; }
+.reader-text p.gone { display: none; }
 .page-marker.bookmarked::after { content: ''; width: 13px; height: 18px; background: #d92d20; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); }
 
 /* In the text view, the words make room for a tool panel that sits against an edge. */

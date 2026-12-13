@@ -261,6 +261,7 @@ class ReaderView implements ReaderControls {
         meanings = s.colorMeanings;
         this.notes.refresh();
       }
+      this.applyPageNumbers();
       const now = JSON.stringify(speechRules());
       if (now === this.rulesKey) return;
       this.rulesKey = now;
@@ -409,6 +410,7 @@ class ReaderView implements ReaderControls {
     next.setBookmarks(this.bookmarks().map((b) => b.page));
     next.setSearch(this.hits, this.hitIndex);
     next.setQuiet?.(this.spoken.quietParas());
+    this.applyPageNumbers();
     next.setActiveSentence(this.narrator.index);
     // Wait a frame so sizes are known, then go to the reading position
     // (a document that has not been started opens at the very top: the cover).
@@ -801,7 +803,15 @@ class ReaderView implements ReaderControls {
   private speechChanged() {
     for (const n of [this.device, this.builtin, this.native]) n?.refresh();
     this.view?.setQuiet?.(this.spoken.quietParas());
+    this.applyPageNumbers();
     this.updateStatus();
+  }
+
+  /** Text view: page dividers, page numbers and repeated headings are shown only when asked for. */
+  private applyPageNumbers() {
+    const show = settings().showPageNumbers;
+    this.root.classList.toggle('hide-pages', !show);
+    this.view?.setHidden?.(show ? new Set() : this.spoken.runningParas());
   }
 
   /** "Read from here" on a sentence. A part that is normally left out is read when asked for like this. */

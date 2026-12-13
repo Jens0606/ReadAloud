@@ -66,6 +66,8 @@ export interface Settings {
   skipContents: boolean;
   /** Left out when reading aloud: page numbers and headings repeated on every page. */
   skipRunning: boolean;
+  /** Text view: show "Page 12" dividers between pages (off: the text just flows from heading to heading). */
+  showPageNumbers: boolean;
   /** Words and names the voice gets wrong, and how they should sound. */
   fixes: Fix[];
   /** How often the note about something being left out has been shown. */
@@ -147,6 +149,7 @@ const DEFAULTS: Settings = {
   skipCitations: true,
   skipContents: true,
   skipRunning: true,
+  showPageNumbers: false,
   fixes: [],
   skipHints: 0,
   colorMeanings: {},
