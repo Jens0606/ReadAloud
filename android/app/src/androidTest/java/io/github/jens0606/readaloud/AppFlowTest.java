@@ -1569,7 +1569,7 @@ public class AppFlowTest {
             assertTrue("the sound keeps playing", t2 > t1 + 2);
 
             // the screen goes off: the sound carries on
-            MainActivity pinned = current();
+            pinned = current();
             try {
                 double before = num(MUSIC_EL + ".currentTime");
                 shell("input keyevent 223");
@@ -1584,6 +1584,7 @@ public class AppFlowTest {
                 shell("input keyevent 224");
                 shell("wm dismiss-keyguard");
                 shell("input keyevent 82");
+                pinned = null;
             }
             // pause it
             long end = System.currentTimeMillis() + 30_000;
