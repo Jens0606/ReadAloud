@@ -64,6 +64,8 @@ export interface Settings {
   skipTables: boolean;
   skipCitations: boolean;
   skipContents: boolean;
+  /** Left out when reading aloud: page numbers and headings repeated on every page. */
+  skipRunning: boolean;
   /** Words and names the voice gets wrong, and how they should sound. */
   fixes: Fix[];
   /** How often the note about something being left out has been shown. */
@@ -144,6 +146,7 @@ const DEFAULTS: Settings = {
   skipTables: true,
   skipCitations: true,
   skipContents: true,
+  skipRunning: true,
   fixes: [],
   skipHints: 0,
   colorMeanings: {},
@@ -233,7 +236,7 @@ export function settings(): Settings {
 
 /** What is left out when reading aloud, and the pronunciation fixes. */
 export function speechRules(s: Settings = current): SpeechRules {
-  return { footnotes: s.skipFootnotes, tables: s.skipTables, citations: s.skipCitations, contents: s.skipContents, fixes: s.fixes ?? [] };
+  return { footnotes: s.skipFootnotes, tables: s.skipTables, citations: s.skipCitations, contents: s.skipContents, running: s.skipRunning, fixes: s.fixes ?? [] };
 }
 
 export function updateSettings(patch: Partial<Settings>) {

@@ -9,7 +9,7 @@
 import { speakable, type TextModel } from './textmodel';
 import { RUN_FIELDS, type DocText, type PageText } from './types';
 
-export const KIND = { body: 0, footnote: 1, reference: 2, table: 3, caption: 4, contents: 5 } as const;
+export const KIND = { body: 0, footnote: 1, reference: 2, table: 3, caption: 4, contents: 5, running: 6 } as const;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 
 export interface Layout {
@@ -35,10 +35,12 @@ export interface SpeechRules {
   citations: boolean;
   /** contents and index pages */
   contents: boolean;
+  /** page numbers and the book or chapter name printed at the top or bottom of every page */
+  running: boolean;
   fixes: Fix[];
 }
 
-export const NO_RULES: SpeechRules = { footnotes: false, tables: false, citations: false, contents: false, fixes: [] };
+export const NO_RULES: SpeechRules = { footnotes: false, tables: false, citations: false, contents: false, running: false, fixes: [] };
 
 // ---------- what each paragraph is ----------
 
@@ -51,6 +53,8 @@ interface Metric {
   gapLines: number;
   /** the most wide gaps on one line */
   maxGaps: number;
+  /** lowest edge of its text */
+  bottom: number;
 }
 
 function pageMetrics(pg: PageText): Map<number, Metric> {
@@ -67,6 +71,7 @@ function pageMetrics(pg: PageText): Map<number, Metric> {
     let chars = 0;
     let sum = 0;
     let top = Infinity;
+    let bottom = -Infinity;
     for (const i of list) {
       const n = Math.max(1, r[i + 2] - r[i + 1]);
       const hgt = r[i + 6];
@@ -74,6 +79,7 @@ function pageMetrics(pg: PageText): Map<number, Metric> {
       chars += n;
       sum += hgt * n;
       top = Math.min(top, r[i + 4]);
+      bottom = Math.max(bottom, r[i + 4] + hgt);
     }
     if (chars === 0) continue;
     const size = sum / chars;
@@ -105,7 +111,7 @@ function pageMetrics(pg: PageText): Map<number, Metric> {
       row.push(i);
     }
     endRow();
-    out.set(local, { size, top, lines, gapLines, maxGaps });
+    out.set(local, { size, top, lines, gapLines, maxGaps, bottom });
   }
   return out;
 }
@@ -168,6 +174,53 @@ const LEADERS = /[.·•_]{4,}|…{2,}|(?:\. ){3,}/;
 const ENTRY = /\p{L}.*?(?:\s*[.·•_…]{2,}\s*|\s+)(\d{1,4}|[ivxlc]{1,7})$/iu;
 const INDEX_ENTRY = /\p{L}.*?[,\s]\s*\d{1,4}(?:\s*[-–]\s*\d{1,4})?(?:,\s*\d{1,4}(?:\s*[-–]\s*\d{1,4})?)*\.?$/u;
 
+const ROMAN = /^(?=[ivxlcdm])m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i;
+const BARE_PAGE_NUMBER = /^(?:(?:page|p\.?|pg\.?)\s*)?(?:\d{1,4}|[ivxlcdm]{1,7})(?:\s*(?:of|\/)\s*\d{1,4})?$/i;
+
+/**
+ * What a page header or footer is "the same as" on other pages: the page number
+ * (digits or a roman numeral at either end) does not count.
+ */
+export function runningKey(text: string): string {
+  const words = text.toLowerCase().replace(/[|•·\u2013\u2014]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ');
+  const num = (w: string) => /^\d{1,4}$/.test(w) || (w.length <= 7 && ROMAN.test(w) && w !== 'mix' && w !== 'dim');
+  if (words.length > 1 && num(words[0])) words[0] = '#';
+  if (words.length > 1 && num(words[words.length - 1])) words[words.length - 1] = '#';
+  return words.join(' ').replace(/\d+/g, '#');
+}
+
+/**
+ * Page numbers and the lines printed at the top or foot of many pages (the
+ * book's name, the chapter's name). Only paragraphs that sit entirely in the
+ * margin of their page count.
+ */
+function findRunning(doc: DocText, metrics: (Map<number, Metric> | null)[], body: number): Set<string> {
+  const found = new Map<string, { at: string[]; pages: Set<number> }>();
+  const bare = new Set<string>();
+  doc.pages.forEach((pg, pi) => {
+    const m = metrics[pi];
+    const H = pg.h;
+    if (!m || !H) return;
+    m.forEach((v, local) => {
+      const t = (pg.paragraphs[local] ?? '').trim();
+      if (!t || t.length > 160) return;
+      const inBand = v.bottom <= H * 0.11 || v.top >= H * 0.89;
+      if (!inBand || (body > 0 && v.size > body * 1.3)) return;
+      const at = `${pi}:${local}`;
+      if (BARE_PAGE_NUMBER.test(t) && (/\d/.test(t) || ROMAN.test(t.replace(/^(?:page|p\.?|pg\.?)\s*/i, '')))) { bare.add(at); return; }
+      const key = runningKey(t);
+      if (!/\p{L}/u.test(key)) { bare.add(at); return; }
+      const e = found.get(key) ?? { at: [], pages: new Set<number>() };
+      e.at.push(at);
+      e.pages.add(pi);
+      found.set(key, e);
+    });
+  });
+  const out = new Set<string>(bare);
+  for (const e of found.values()) if (e.pages.size >= 3) for (const a of e.at) out.add(a);
+  return out;
+}
+
 /** Works out what each paragraph of a document is. */
 export function classify(doc: DocText, model: TextModel): Layout {
   const total = model.paras.length;
@@ -190,6 +243,7 @@ export function classify(doc: DocText, model: TextModel): Layout {
   let most = 0;
   for (const [k, n] of sizeChars) if (n > most) { most = n; body = k / 2; }
 
+  const running = findRunning(doc, metrics, body);
   const pageCount = doc.pages.length;
   let base = 0;
   let prevContents = false;
@@ -204,6 +258,9 @@ export function classify(doc: DocText, model: TextModel): Layout {
     const g = (l: number) => base + l;
     const locals: number[] = [];
     for (let l = 0; l < n; l++) if (text(l).length > 0) locals.push(l);
+
+    // ----- page numbers and headings repeated on every page -----
+    for (const l of locals) if (running.has(`${pi}:${l}`)) kind[g(l)] = KIND.running;
 
     // ----- contents and index pages -----
     const head = locals.find((l) => CONTENTS_HEAD.test(text(l).replace(/[.:]$/, '')));
@@ -453,9 +510,20 @@ const CITE_YEAR = new RegExp(`(?<=\\p{Lu}[\\p{L}'’\\-]+|\\bal\\.)\\s*\\(${YEAR
 const CITE_NUMBER = /\s*\[\d{1,3}(?:\s*[-–,;]\s*\d{1,3})*\]/g;
 const CITE_IBID = /\s*\((?:ibid\.?|op\.?\s*cit\.?|loc\.?\s*cit\.?)(?:[,:]?\s*(?:pp?\.?\s*)?\d{1,4}(?:\s*[-–]\s*\d{1,4})?)?\)/gi;
 
-/** Removes citations in brackets from a sentence. */
+/** (see Table 3.2) · (Figure 4) · (Chapter 5) · (see pages 12–14) · [Exhibit B] */
+const WHAT = ['Figures?', 'Figs?\\.?', 'Tables?', 'Exhibits?', 'Boxes', 'Box', 'Charts?', 'Chapters?', 'Ch\\.', 'Sections?', 'Parts?', 'Appendi(?:x|ces)', 'Pages?', 'pp?\\.', 'Equations?', 'Eq\\.', 'Steps?', 'Illustrations?', 'Photos?', 'Maps?', 'Diagrams?', 'Examples?', 'Cases?']
+  .map((w) => (/^[A-Z]/.test(w) ? `[${w[0]}${w[0].toLowerCase()}]${w.slice(1)}` : w))
+  .join('|')
+  .replace(/^/, '(?:') + ')';
+const WHICH = String.raw`(?:\d[\d.]*[a-z]?|[A-Z]\d{0,2}(?![\p{L}])|[IVXLC]{1,5}(?![\p{L}]))`;
+const REF_LEAD = String.raw`(?:(?:see|see\s+also|also\s+see|refer\s+to|cf\.?|compare|as\s+(?:shown|seen|discussed|described|noted|explained)\s+in|shown\s+in|discussed\s+in|described\s+in|e\.g\.,?)\s+)?`;
+const REF_ITEM = String.raw`${WHAT}\s*${WHICH}(?:\s*(?:[-–]|to)\s*${WHICH})?`;
+const REF_TAIL = String.raw`(?:\s+(?:for\s+(?:more\s+)?(?:details?|information|a\s+(?:full\s+)?discussion)|below|above|earlier|later|on\s+page\s+\d{1,4}))?`;
+const CITE_CROSS = new RegExp(String.raw`\s*[(\[]\s*${REF_LEAD}${REF_ITEM}(?:\s*(?:,|;|and|&)\s*(?:${WHAT}\s*)?${WHICH}(?:\s*(?:[-–]|to)\s*${WHICH})?)*${REF_TAIL}\s*[)\]]`, 'gu');
+
+/** Removes citations and "(see Table 3)" style references in brackets from a sentence. */
 function withoutCitations(t: Mapped): Mapped {
-  return t.replace(CITE_NAMED, '').replace(CITE_YEAR, '').replace(CITE_NUMBER, '').replace(CITE_IBID, '');
+  return t.replace(CITE_NAMED, '').replace(CITE_YEAR, '').replace(CITE_NUMBER, '').replace(CITE_IBID, '').replace(CITE_CROSS, '');
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -500,6 +568,7 @@ const REASON: Record<number, string> = {
   [KIND.table]: 'a table',
   [KIND.caption]: 'a caption',
   [KIND.contents]: 'a contents or index page',
+  [KIND.running]: 'a page number or a heading repeated on every page',
 };
 
 /**
@@ -537,7 +606,8 @@ export class Spoken {
     const r = this.rules;
     return ((kind === KIND.footnote || kind === KIND.reference) && r.footnotes)
       || ((kind === KIND.table || kind === KIND.caption) && r.tables)
-      || (kind === KIND.contents && r.contents);
+      || (kind === KIND.contents && r.contents)
+      || (kind === KIND.running && r.running);
   }
 
   /** Why sentence i is left out ("a footnote" …), or null if it is read. */

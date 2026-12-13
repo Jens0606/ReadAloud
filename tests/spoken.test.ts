@@ -97,7 +97,6 @@ describe('what the voice says', () => {
     const c = { citations: true };
     for (const t of [
       'Sales rose (in 2008, by ten percent) and then fell.',
-      'The result (see Figure 2) was clear.',
       'The sample (n = 45) was small.',
       'He wrote "recieve" [sic] twice.',
       'The fee (about 2000 rand) is due.',
@@ -340,5 +339,82 @@ describe('what is left out', () => {
     const l = classify(prose, m);
     expect([...l.kind]).toEqual(new Array(m.paras.length).fill(KIND.body));
     expect(l.marks.size).toBe(0);
+  });
+});
+
+describe('references to figures, tables and pages', () => {
+  const c = { citations: true };
+  it('leaves out "(see Table 3.2)" and similar, and keeps real brackets', () => {
+    expect(say('Sales rose in the spring (see Table 3.2) and again later.', c)).toEqual(['Sales rose in the spring and again later.']);
+    expect(say('Costs are shown in (Figure 4) clearly.', c)).toEqual(['Costs are shown in clearly.']);
+    expect(say('This is covered in the next part (Chapter 5).', c)).toEqual(['This is covered in the next part.']);
+    expect(say('Details follow (see pages 12–14 for more details) now.', c)).toEqual(['Details follow now.']);
+    expect(say('Both appear [Exhibit B] here.', c)).toEqual(['Both appear here.']);
+    expect(say('See Figures 2 and 3 (Figures 2, 3) for more.', c)).toEqual(['See Figures 2 and 3 for more.']);
+    // ordinary brackets stay
+    expect(say('The company (a large retailer) grew.', c)).toEqual(['The company (a large retailer) grew.']);
+    expect(say('Part of the plan (the first part) failed.', c)).toEqual(['Part of the plan (the first part) failed.']);
+    expect(say('We use the table (see below) often.', c)).toEqual(['We use the table (see below) often.']);
+    expect(say('The result (see Figure 2) was clear.', c)).toEqual(['The result was clear.']);
+  });
+  it('says everything when the rule is off', () => {
+    expect(say('Sales rose (see Table 3.2) later.', { citations: false })).toEqual(['Sales rose (see Table 3.2) later.']);
+  });
+});
+
+describe('page numbers and headings repeated on every page', () => {
+  const H = 840;
+  /** a page with a header line near the top, a footer near the bottom, and body between */
+  const pageWith = (n: number, header: string | null, footer: string | null, body: string): PageText => {
+    const rows: { text: string; top: number }[] = [];
+    if (header) rows.push({ text: header, top: 30 });
+    rows.push({ text: body, top: 300 });
+    if (footer) rows.push({ text: footer, top: H - 40 });
+    const runs: number[] = [];
+    rows.forEach((r, p) => runs.push(p, 0, r.text.length, 60, r.top, Math.min(480, r.text.length * 5), 10, 0));
+    return { page: n, paragraphs: rows.map((r) => r.text), w: 600, h: H, runs: new Float32Array(runs) };
+  };
+  const doc = (): DocText => ({
+    id: 'd', geom: GEOMETRY_VERSION,
+    pages: Array.from({ length: 8 }, (_, i) =>
+      pageWith(i + 1, i % 2 ? 'Human Resource Management' : `Chapter ${i + 1} Hiring and Firing ${i + 3}`, i % 2 ? `${i + 10}` : 'Noe, Hollenbeck 13th edition   vii', `Body paragraph number ${i} about hiring people into the firm.`)),
+  });
+  it('finds them: page numbers, alternating headings and footers with a number', () => {
+    const model = buildModel(doc());
+    const layout = classify(doc(), model);
+    const kinds = model.paras.map((p) => layout.kind[p.index]);
+    const running = model.paras.filter((p) => layout.kind[p.index] === KIND.running).map((p) => p.text);
+    expect(running.length).toBeGreaterThanOrEqual(14);
+    expect(model.paras.filter((p) => /^Body paragraph/.test(p.text)).every((p) => layout.kind[p.index] === KIND.body)).toBe(true);
+    expect(kinds.length).toBe(model.paras.length);
+  });
+  it('is not said aloud when the rule is on, and is when it is off', () => {
+    const d = doc();
+    const model = buildModel(d);
+    const layout = classify(d, model);
+    const on = new Spoken(model, layout, rules({ running: true }));
+    const off = new Spoken(model, layout, rules({ running: false }));
+    const said = (sp: Spoken) => model.sentences.map((s) => sp.text(s.index)).filter(Boolean);
+    expect(said(on).some((t) => /Human Resource Management|Chapter \d|vii|Noe,/.test(t))).toBe(false);
+    expect(said(on).filter((t) => /^Body paragraph/.test(t)).length).toBe(8);
+    expect(said(off).some((t) => /Human Resource Management/.test(t))).toBe(true);
+  });
+  it('keeps a heading that only occurs once or twice, and large chapter titles at the top', () => {
+    const pages = Array.from({ length: 6 }, (_, i) => pageWith(i + 1, i < 2 ? 'Summary of findings' : null, null, `Body ${i} text goes here for a while.`));
+    const d: DocText = { id: 'd', geom: GEOMETRY_VERSION, pages };
+    const model = buildModel(d);
+    const layout = classify(d, model);
+    expect(model.paras.every((p) => layout.kind[p.index] === KIND.body)).toBe(true);
+  });
+});
+
+describe('the key of a running heading', () => {
+  it('ignores page numbers at either end, in digits or roman numerals', async () => {
+    const { runningKey } = await import('../src/spoken');
+    expect(runningKey('Human Resource Management 17')).toBe(runningKey('Human Resource Management 18'));
+    expect(runningKey('vii Preface')).toBe(runningKey('viii Preface'));
+    expect(runningKey('Chapter 3 | Hiring')).toBe(runningKey('Chapter 4 | Hiring'));
+    expect(runningKey('Noe, Hollenbeck   vii')).toBe(runningKey('Noe, Hollenbeck   ix'));
+    expect(runningKey('Hiring')).not.toBe(runningKey('Firing'));
   });
 });

@@ -3,6 +3,7 @@ import { colorKey, hexOf, shownColor } from '../colors';
 import { bionicPieces, inkOnDark } from '../look';
 import type { TextModel } from '../textmodel';
 import { isTextMark, kindOf, type Annotation, type MarkKind, type TextRange } from '../types';
+import type { Figure, Figures } from '../figures';
 import { h } from './dom';
 import { paintHighlight, rangeForOffsets } from './ranges';
 import { locatePoint, type DocView, type MarkPreview, type TextPos } from './view';
@@ -51,6 +52,15 @@ interface Section {
   near: boolean;
   /** shown with bold word starts right now */
   bionic: boolean;
+  /** its pictures have been asked for */
+  pics?: boolean;
+}
+
+/** Where the pictures of a PDF come from, and where each paragraph sits on its page. */
+export interface Pictures {
+  figures: Figures;
+  /** paragraph → top on its page, in page units */
+  tops: Map<number, number>;
 }
 
 export class TextView implements DocView {
@@ -66,7 +76,7 @@ export class TextView implements DocView {
   private retry: ReturnType<typeof setTimeout> | null = null;
 
   /** `headings`: paragraph → level 0–2, for documents that know their headings (shown larger). */
-  constructor(private model: TextModel, bionic = false, headings?: Map<number, number>) {
+  constructor(private model: TextModel, bionic = false, headings?: Map<number, number>, private pictures?: Pictures) {
     const article = h('article', { class: 'reader-text', lang: 'en' });
     const { paras, sentences } = model;
     const frag = document.createDocumentFragment();
@@ -115,7 +125,10 @@ export class TextView implements DocView {
       this.io = new IntersectionObserver((entries) => {
         for (const e of entries) {
           const sec = bySection.get(e.target);
-          if (sec) sec.near = e.isIntersecting;
+          if (sec) {
+            sec.near = e.isIntersecting;
+            if (e.isIntersecting) this.loadPictures(sec);
+          }
         }
         this.applyNear();
       }, { rootMargin: '150% 0px 150% 0px' });
@@ -138,9 +151,43 @@ export class TextView implements DocView {
 
   /** The first pages are ready before anything is shown, so the text does not change under the reader's eyes. */
   mounted() {
+    for (const sec of this.sections.slice(0, 2)) this.loadPictures(sec);
     if (!this.bionic) return;
     for (const sec of this.sections.slice(0, 2)) if (!sec.bionic) this.convert(sec, true);
   }
+
+  /** Puts the pictures of a page between its paragraphs, where they were printed. */
+  private loadPictures(sec: Section) {
+    const pics = this.pictures;
+    if (!pics || sec.pics) return;
+    sec.pics = true;
+    pics.figures.forPage(sec.page).then((list) => {
+      if (this.gone || list.length === 0) return;
+      for (const f of list) this.place(sec, f, pics.tops);
+    }).catch(() => {});
+  }
+
+  private place(sec: Section, f: Figure, tops: Map<number, number>) {
+    const img = h('img', { src: f.url, alt: f.alt, width: f.pw, height: f.ph, decoding: 'async' });
+    const mid = f.x + f.w / 2;
+    const side = Math.abs(mid - f.pageW / 2) < f.pageW * 0.12 ? 'center' : mid < f.pageW / 2 ? 'left' : 'right';
+    const fig = h('figure', { class: `pic pic-${side}`, 'data-page': sec.page }, img);
+    fig.style.width = `${Math.max(8, Math.min(100, (f.w / f.pageW) * 100))}%`;
+    // before the first paragraph that starts at or below the top of the picture
+    let before: HTMLElement | null = null;
+    if (f.w >= f.pageW * 0.95 && f.h >= f.pageW * 1.1) before = this.paraEls[sec.firstPara] ?? null; // a whole page: first
+    else {
+      for (let p = sec.firstPara; p <= sec.lastPara; p++) {
+        const top = tops.get(p);
+        if (top !== undefined && top >= f.y - 2) { before = this.paraEls[p] ?? null; break; }
+      }
+    }
+    // pictures come in top-to-bottom order, so each one lands after the ones before it
+    if (before) before.before(fig);
+    else sec.el.append(fig);
+  }
+
+  private gone = false;
 
   /** Turns bionic reading (bold word starts) on or off. */
   setBionic(on: boolean) {
@@ -400,6 +447,7 @@ export class TextView implements DocView {
   }
 
   destroy() {
+    this.gone = true;
     this.io?.disconnect();
     if (this.retry) clearTimeout(this.retry);
     this.clearWord();

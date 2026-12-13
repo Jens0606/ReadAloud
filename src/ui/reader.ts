@@ -19,7 +19,7 @@ import { enterFullScreen, leaveFullScreen } from '../screen';
 import { promptDialog } from './dialogs';
 import { ToolPanel } from './toolpanel';
 import { PageView } from './pageview';
-import { TextView } from './textview';
+import { TextView, type Pictures } from './textview';
 import type { DocView } from './view';
 import { onSettings, settings, speechRules, updateSettings, type Settings, type Tool } from '../settings';
 import { classify, Spoken } from '../spoken';
@@ -40,6 +40,7 @@ import { loadVoices, pickVoice, speechSupported } from '../voices';
 import { h, icon, toast } from './dom';
 import { ambient } from '../music/ambient';
 import { openSound } from './sound';
+import { Figures, paragraphTops } from '../figures';
 import { openSettings, openSpeed, formatRate, type ReaderControls } from './reader-settings';
 
 export type Dispose = () => void;
@@ -146,6 +147,8 @@ class ReaderView implements ReaderControls {
   private sleepTick: ReturnType<typeof setInterval> | null = null;
   private sleepBtn!: HTMLButtonElement;
   private musicBtn!: HTMLButtonElement;
+  private figures: Figures | null = null;
+  private tops: Map<number, number> | null = null;
   private unsubAmbient: (() => void) | null = null;
   private unsubVolume: (() => void) | null = null;
 
@@ -293,6 +296,7 @@ class ReaderView implements ReaderControls {
     this.builtin.destroy();
     this.native?.destroy();
     this.media.stop();
+    this.figures?.destroy();
     this.unsubAmbient?.();
     this.unsubVolume?.();
     if (this.sleepTick) clearInterval(this.sleepTick);
@@ -365,7 +369,12 @@ class ReaderView implements ReaderControls {
     }
     if (!next) {
       kind = 'text';
-      next = new TextView(this.model, this.bionic, new Map(this.text.headings ?? this.pdfHeadings()));
+      let pictures: Pictures | undefined;
+      if (this.canShowPages()) {
+        this.figures ??= new Figures(() => this.ensurePdf(), this.text);
+        pictures = { figures: this.figures, tops: (this.tops ??= paragraphTops(this.text, this.model)) };
+      }
+      next = new TextView(this.model, this.bionic, new Map(this.text.headings ?? this.pdfHeadings()), pictures);
     }
     this.annotator?.detach();
     this.view?.destroy();
