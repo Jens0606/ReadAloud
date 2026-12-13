@@ -89,6 +89,7 @@ export class TextView implements DocView {
       const pe = h('p', { 'data-p': p.index, 'data-o': 0 });
       const level = headings?.get(p.index);
       if (level !== undefined) pe.className = `hd hd-${level}`;
+      else if (/^[•▪◦‣]\s/.test(p.text)) pe.className = 'li';
       let cursor = 0;
       for (let k = 0; k < p.sentenceCount; k++) {
         const s = sentences[p.firstSentence + k];

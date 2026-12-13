@@ -3,6 +3,7 @@ import {
   itemsToLines,
   joinLines,
   linesToParagraphs,
+  ocrLineIsReal,
   ocrLinesToParagraphs,
   ocrTextToParagraphs,
   removeHeadersFooters,
@@ -162,5 +163,107 @@ describe('runs (text position on the page)', () => {
     expect(p.text).toBe('Hello big world.');
     expect(p.runs.map((r) => p.text.slice(r.s, r.e))).toEqual(['Hello', 'big', 'world.']);
     expect(p.runs[1]).toMatchObject({ x: 320, w: 100, y: -140, size: 40 });
+  });
+});
+
+describe('bullet points', () => {
+  // a page: body text at x = 95, a list set in at x = 141 with the bullets at x = 108
+  const body = (t: string, y: number) => item(t, 95, y, 400, true, 12);
+  const bullet = (y: number, mark = '•') => item(mark, 108, y, 6, false, 12);
+  const text = (t: string, x: number, y: number, eol = true) => item(t, x, y, t.length * 5.5, eol, 12);
+
+  it('keeps a bullet drawn as a piece of its own, and makes each bullet its own paragraph', () => {
+    const items = [
+      body('The text is valuable for several reasons:', 700),
+      bullet(670), text('The text draws from diverse research, teaching and', 141, 670),
+      text('consulting experiences of four authors.', 141, 656),
+      bullet(636), text('Human resource management is critical.', 141, 636),
+      bullet(618), text('Strategic management is introduced early.', 141, 618),
+    ];
+    expect(linesToParagraphs(itemsToLines(items))).toEqual([
+      'The text is valuable for several reasons:',
+      '• The text draws from diverse research, teaching and consulting experiences of four authors.',
+      '• Human resource management is critical.',
+      '• Strategic management is introduced early.',
+    ]);
+  });
+
+  it('understands the private symbols that bullet fonts use, and other bullet shapes', () => {
+    for (const mark of ['', '▪', '●', '–', '➢']) {
+      const items = [bullet(670, mark), text('First point', 141, 670), bullet(650, mark), text('Second point', 141, 650)];
+      expect(linesToParagraphs(itemsToLines(items)), mark).toEqual(['• First point', '• Second point']);
+    }
+  });
+
+  it('finds bullets set in a symbol font that come out as plain letters', () => {
+    const sym = (y: number): TItem => ({ ...item('n', 108, y, 6, false, 12), face: 'dingbats' });
+    const txt = (t: string, y: number): TItem => ({ ...item(t, 141, y, t.length * 5.5, true, 12), face: 'times' });
+    const items = [sym(670), txt('First point of the list', 670), sym(650), txt('Second point of the list', 650)];
+    expect(linesToParagraphs(itemsToLines(items))).toEqual(['• First point of the list', '• Second point of the list']);
+    // a single such letter is not enough to call it a bullet
+    expect(linesToParagraphs(itemsToLines([sym(670), txt('First point of the list', 670)]))).toEqual(['n First point of the list']);
+  });
+
+  it('takes a bullet written in front of the text in the same piece', () => {
+    const items = [text('• First point', 141, 670), text('• Second point', 141, 650)];
+    expect(linesToParagraphs(itemsToLines(items))).toEqual(['• First point', '• Second point']);
+  });
+
+  it('does not mistake a footnote star or a plain hyphen inside text for a bullet', () => {
+    expect(linesToParagraphs(itemsToLines([item('*', 95, 670, 5, false, 12), item('Note on the table', 100, 670, 90, true, 12)]))).toEqual(['*Note on the table']);
+    expect(linesToParagraphs(itemsToLines([item('-', 95, 670, 4, false, 12), item('2 is a minus sign', 99, 670, 90, true, 12)]))).toEqual(['-2 is a minus sign']);
+  });
+
+  it('finds a list whose bullets are pictures from how it is set in', () => {
+    const items = [
+      body('There are several reasons:', 700),
+      text('The text draws from diverse research and teaching', 141, 676), text('experiences of four authors.', 141, 662),
+      text('Human resource management is critical.', 141, 640),
+      text('Strategic management is introduced early.', 141, 620),
+      body('A paragraph in the normal width goes on here.', 590),
+    ];
+    expect(linesToParagraphs(itemsToLines(items))).toEqual([
+      'There are several reasons:',
+      '• The text draws from diverse research and teaching experiences of four authors.',
+      '• Human resource management is critical.',
+      '• Strategic management is introduced early.',
+      'A paragraph in the normal width goes on here.',
+    ]);
+  });
+
+  it('leaves ordinary paragraphs with an indented first line alone', () => {
+    const items = [
+      body('First paragraph runs along the whole width of the page, wrapping', 700), body('onto a second line that ends the paragraph.', 686),
+      text('Second paragraph starts set in and', 141, 668), body('then goes back to the margin for its next line.', 654),
+      text('Third paragraph starts set in and', 141, 636), body('then goes back to the margin for its next line.', 622),
+    ];
+    const paras = linesToParagraphs(itemsToLines(items));
+    expect(paras.some((p) => p.startsWith('• '))).toBe(false);
+  });
+
+  it('does not turn the right-hand column of a two-column page into bullets', () => {
+    const items: TItem[] = [];
+    for (let k = 0; k < 6; k++) items.push(item('Left column sentence number ' + k + ' goes here.', 50, 700 - k * 40, 200, true, 12));
+    for (let k = 0; k < 6; k++) items.push(item('Right column sentence number ' + k + ' goes here.', 320, 700 - k * 40, 200, true, 12));
+    expect(linesToParagraphs(itemsToLines(items)).some((p) => p.startsWith('• '))).toBe(false);
+  });
+});
+
+describe('scanned pages: invented text from pictures', () => {
+  const real = ['Gaining a Competitive Advantage', 'Show Noe Hollenbeck Gerhart Wright', 'Published by McGraw Hill LLC, 1325 Avenue of the Americas, New York, NY', 'Thirteenth Edition', 'ISBN 978-1-265-06401-3', 'Chapter 1', 'Page 3 of 10', 'Preface'];
+  const junk = ['\\ fom BF A SEE N F v or rat TT | hs', '| 9 iS \\ J 1] 4 J] | 9g VY EE ea 7 Ny ‘BR pall BF TX WIE 8', 'cial WAGE" Ed -. —', 'TT | hs', 'BF A v'];
+  it('keeps real lines', () => {
+    for (const t of real) expect(ocrLineIsReal(t, 85), t).toBe(true);
+    for (const t of real) expect(ocrLineIsReal(t), t).toBe(true);
+  });
+  it('drops the nonsense a picture produces', () => {
+    for (const t of junk) expect(ocrLineIsReal(t, 35), t).toBe(false);
+    for (const t of junk.slice(0, 2).concat(junk.slice(3))) expect(ocrLineIsReal(t), t).toBe(false);
+  });
+  it('drops low-confidence lines and cleans stray symbols out of good ones', () => {
+    expect(ocrLineIsReal('Some quite normal looking words', 30)).toBe(false);
+    const w = (text: string, x: number) => ({ x0: x, y0: 0, x1: x + text.length * 10, y1: 20 });
+    const lines = [{ text: 'Thirteenth =] U Edition', ...w('Thirteenth =] U Edition', 0), conf: 80 }, { text: '\\ fom BF A SEE N F v or rat TT | hs', ...w('x', 0), y0: 40, y1: 60, conf: 40 }];
+    expect(ocrLinesToParagraphs(lines)).toEqual(['Thirteenth U Edition']);
   });
 });

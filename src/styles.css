@@ -769,6 +769,8 @@ body:has(.immersive) #toasts { bottom: 84px; }
 
 /* ---------- Documents that are not PDFs ---------- */
 /* Their headings (from Word styles, an e-book's or a web page's own headings, "# " in text) are shown as headings. */
+.reader-text p.li { padding-inline-start: 1.5em; text-indent: -1.15em; margin-block: 0.3em; }
+.reader-text p.li + p:not(.li) { margin-top: 0.9em; }
 .reader-text p.hd { font-weight: 700; line-height: 1.25; margin-top: 1.5em; text-align: start; hyphens: manual; }
 .reader-text p.hd-0 { font-size: 1.5em; }
 .reader-text p.hd-1 { font-size: 1.25em; }

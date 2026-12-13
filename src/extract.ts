@@ -108,6 +108,7 @@ async function pageLines(page: PDFPageProxy): Promise<{ lines: Line[]; w: number
       w: it.width,
       size: Math.hypot(t[2], t[3]) || it.height,
       eol: it.hasEOL,
+      face: it.fontName,
     });
   }
   return { lines: itemsToLines(items), w: vp.width, h: vp.height };

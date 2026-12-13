@@ -40,6 +40,7 @@ export async function ocrCanvas(
         for (const l of p.lines) {
           lines.push({
             text: l.text,
+            conf: l.confidence,
             ...l.bbox,
             words: (l.words ?? []).map((w) => ({ text: w.text, ...w.bbox })),
           });
