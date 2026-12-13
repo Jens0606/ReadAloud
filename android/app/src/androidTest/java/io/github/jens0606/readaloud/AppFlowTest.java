@@ -1540,6 +1540,8 @@ public class AppFlowTest {
         System.out.println("READALOUD bench: one engine, one thread: " + String.format("%.1f", single) + " sentences a minute");
         double four = throughput(engines.apply(Math.min(4, cores)), voice, 1, false, n);
         System.out.println("READALOUD bench: " + Math.min(4, cores) + " engines, one thread each: " + String.format("%.1f", four) + " sentences a minute");
+        // The other tests after this one need the normal engine running again.
+        prep.core.start();
     }
 
     private static String decode(String v) {
