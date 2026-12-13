@@ -66,7 +66,7 @@ export interface PageText {
 export const RUN_FIELDS = 8;
 
 /** Bump when extraction stores new information older documents lack. */
-export const GEOMETRY_VERSION = 1;
+export const GEOMETRY_VERSION = 2;
 
 export interface DocText {
   id: string;

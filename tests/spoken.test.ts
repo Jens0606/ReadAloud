@@ -388,6 +388,16 @@ describe('page numbers and headings repeated on every page', () => {
     expect(model.paras.filter((p) => /^Body paragraph/.test(p.text)).every((p) => layout.kind[p.index] === KIND.body)).toBe(true);
     expect(kinds.length).toBe(model.paras.length);
   });
+  it('leaves out the nonsense a scanned cover produces', () => {
+    const d: DocText = { id: 'c', geom: GEOMETRY_VERSION, pages: [
+      { page: 1, ocr: true, paragraphs: ['Thirteenth =] U Edition', '\\ fom BF A SEE N F v or rat TT | hs'] },
+      { page: 2, paragraphs: ['A normal first paragraph of the book.'] },
+    ] };
+    const model = buildModel(d);
+    const layout = classify(d, model);
+    expect(model.paras.filter((p) => p.page === 1).every((p) => layout.kind[p.index] === KIND.running)).toBe(true);
+    expect(model.paras.filter((p) => p.page === 2).every((p) => layout.kind[p.index] !== KIND.running)).toBe(true);
+  });
   it('is not said aloud when the rule is on, and is when it is off', () => {
     const d = doc();
     const model = buildModel(d);

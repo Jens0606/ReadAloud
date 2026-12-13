@@ -261,6 +261,11 @@ export function classify(doc: DocText, model: TextModel): Layout {
 
     // ----- page numbers and headings repeated on every page -----
     for (const l of locals) if (running.has(`${pi}:${l}`)) kind[g(l)] = KIND.running;
+    // A scanned cover: the text view shows the picture, and what the scan
+    // "read" from it is mostly nonsense, so the voice leaves it out.
+    if (pg.ocr && pi < 5 && pg.paragraphs.join(' ').split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length < 40) {
+      for (const l of locals) kind[g(l)] = KIND.running;
+    }
 
     // ----- contents and index pages -----
     const head = locals.find((l) => CONTENTS_HEAD.test(text(l).replace(/[.:]$/, '')));
