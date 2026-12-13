@@ -784,9 +784,9 @@ public class AppFlowTest {
 
             // ---- citations are read after all: only the sentences that have one are made again ----
             click("[aria-label='Reading settings']");
-            waitFor("the switches", "document.querySelector('.leave-out .switch[aria-label=\"Leave out citations in brackets\"]')", 10_000);
-            assertEquals("true", eval("return document.querySelector('.leave-out .switch[aria-label=\"Leave out citations in brackets\"]').checked"));
-            click(".leave-out .switch[aria-label='Leave out citations in brackets']");
+            waitFor("the switches", "document.querySelector('.leave-out .switch[aria-label=\"Leave out references in brackets\"]')", 10_000);
+            assertEquals("true", eval("return document.querySelector('.leave-out .switch[aria-label=\"Leave out references in brackets\"]').checked"));
+            click(".leave-out .switch[aria-label='Leave out references in brackets']");
             String fixes = eval("return document.querySelector('.fixes') ? document.querySelector('.fixes').textContent.slice(0,60) : null");
             assertTrue("the pronunciation list is in the settings: " + fixes, fixes != null && fixes.contains("Pronunciation"));
             click(".sheet [aria-label='Close']");
