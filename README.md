@@ -78,7 +78,7 @@ Natural voices use [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apac
 
 Open ⚙ (in the library or while reading) → **Preparing audio in the background**:
 
-* **Gentle / Balanced / Fast** – how much of the tablet's power is used.
+* **Gentle / Balanced / Fast** – how much of the tablet's power is used. Fast works on two sentences at once with a second copy of the voice (the tablet needs 6 or more cores) and is the quickest by far; it goes back to one copy by itself when the tablet gets warm.
 * **Only while charging** – optional.
 * ReadAloud slows down or pauses **by itself** when the tablet gets warm or the battery is low, and continues when it has cooled or is plugged in.
 * Every sentence is saved the moment it is made. If the app is closed, or anything goes wrong, preparation carries on where it stopped; nothing starts again from the beginning.

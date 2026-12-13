@@ -53,7 +53,12 @@ public final class KokoroEngine implements PrepCore.Synth {
     }
 
     @Override
-    public synchronized void load(int threads) throws Exception {
+    public void load(int threads) throws Exception {
+        load(threads, false);
+    }
+
+    @Override
+    public synchronized void load(int threads, boolean spin) throws Exception {
         close();
         if (!modelReady()) throw new PrepCore.VoiceMissingException("The voice has not been downloaded yet");
         env = OrtEnvironment.getEnvironment();
@@ -62,7 +67,8 @@ public final class KokoroEngine implements PrepCore.Synth {
             opts.setInterOpNumThreads(1);
             opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             // Idle threads sleep instead of spinning: slightly slower, much cooler.
-            opts.addConfigEntry("session.intra_op.allow_spinning", "0");
+            // (Spinning is for when speed is what was asked for.)
+            opts.addConfigEntry("session.intra_op.allow_spinning", spin ? "1" : "0");
             session = env.createSession(modelFile.getAbsolutePath(), opts);
         }
         for (String n : session.getInputNames()) if (!n.equals("style") && !n.equals("speed")) idsName = n;

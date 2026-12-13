@@ -1465,6 +1465,83 @@ public class AppFlowTest {
         }
     }
 
+    /** Makes `sentences` sentences on `engines` engines at the same time; returns sentences per minute. */
+    private static double throughput(java.util.List<io.github.jens0606.readaloud.prep.KokoroEngine> engines, String voice, int threads, boolean spin, int sentences) throws Exception {
+        java.util.Random rnd = new java.util.Random(7);
+        long[][] ids = new long[sentences][];
+        for (int k = 0; k < sentences; k++) {
+            ids[k] = new long[70];
+            for (int t = 1; t < 69; t++) ids[k][t] = 16 + rnd.nextInt(100);
+        }
+        for (io.github.jens0606.readaloud.prep.KokoroEngine e : engines) {
+            e.load(threads, spin);
+            e.synth(ids[0], voice); // warm up
+        }
+        java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger samples = new java.util.concurrent.atomic.AtomicInteger();
+        Exception[] failure = new Exception[1];
+        long t0 = System.nanoTime();
+        java.util.List<Thread> ts = new java.util.ArrayList<>();
+        for (io.github.jens0606.readaloud.prep.KokoroEngine e : engines) {
+            Thread t = new Thread(() -> {
+                try {
+                    int k;
+                    while ((k = next.getAndIncrement()) < sentences) samples.addAndGet(e.synth(ids[k], voice).pcm.length);
+                } catch (Exception ex) {
+                    failure[0] = ex;
+                }
+            });
+            ts.add(t);
+            t.start();
+        }
+        for (Thread t : ts) t.join();
+        double seconds = (System.nanoTime() - t0) / 1e9;
+        for (io.github.jens0606.readaloud.prep.KokoroEngine e : engines) e.close();
+        if (failure[0] != null) throw failure[0];
+        assertTrue("the voice made sound", samples.get() > 24000);
+        double speech = samples.get() / 24000.0;
+        System.out.println("READALOUD bench detail: " + sentences + " sentences, " + String.format("%.1f", seconds) + " s of work for " + String.format("%.1f", speech) + " s of speech");
+        return sentences * 60.0 / seconds;
+    }
+
+    @Test
+    public void j_speedOfMakingAudio_oneEngineOrTwo_waitingOrSleeping() throws Exception {
+        android.content.Context ctx = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        // Nothing else may use the processor while this measures.
+        Prep prep = Prep.get(ctx);
+        prep.core.shutdown();
+        java.io.File dir = new java.io.File(ctx.getFilesDir(), "kokoro");
+        java.io.File model = new java.io.File(dir, "model.onnx");
+        java.io.File voices = new java.io.File(dir, "voices");
+        assertTrue("the voice model is on the tablet", model.isFile() && model.length() > 50_000_000L);
+        String[] names = voices.list();
+        assertTrue("a voice is on the tablet", names != null && names.length > 0);
+        String voice = names[0].replace(".bin", "");
+        int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
+        int half = Math.max(1, (cores - 1) / 2);
+        System.out.println("READALOUD bench: " + cores + " cores, voice " + voice);
+        java.util.function.IntFunction<java.util.List<io.github.jens0606.readaloud.prep.KokoroEngine>> engines = n -> {
+            java.util.List<io.github.jens0606.readaloud.prep.KokoroEngine> l = new java.util.ArrayList<>();
+            for (int k = 0; k < n; k++) l.add(new io.github.jens0606.readaloud.prep.KokoroEngine(model, voices));
+            return l;
+        };
+        int n = 8;
+        double balanced = throughput(engines.apply(1), voice, Math.max(2, cores / 2), false, n);
+        System.out.println("READALOUD bench: balanced (one engine, " + Math.max(2, cores / 2) + " threads, sleeping): " + String.format("%.1f", balanced) + " sentences a minute");
+        double oldFast = throughput(engines.apply(1), voice, Math.max(1, cores - 1), false, n);
+        System.out.println("READALOUD bench: old fast (one engine, " + Math.max(1, cores - 1) + " threads, sleeping): " + String.format("%.1f", oldFast) + " sentences a minute");
+        double spinning = throughput(engines.apply(1), voice, Math.max(1, cores - 1), true, n);
+        System.out.println("READALOUD bench: one engine, " + Math.max(1, cores - 1) + " threads, waiting actively: " + String.format("%.1f", spinning) + " sentences a minute");
+        double two = throughput(engines.apply(2), voice, half, true, n);
+        System.out.println("READALOUD bench: new fast (two engines, " + half + " threads each, waiting actively): " + String.format("%.1f", two) + " sentences a minute");
+        double twoSleeping = throughput(engines.apply(2), voice, half, false, n);
+        System.out.println("READALOUD bench: two engines, " + half + " threads each, sleeping: " + String.format("%.1f", twoSleeping) + " sentences a minute");
+        double single = throughput(engines.apply(1), voice, 1, false, 4);
+        System.out.println("READALOUD bench: one engine, one thread: " + String.format("%.1f", single) + " sentences a minute");
+        double four = throughput(engines.apply(Math.min(4, cores)), voice, 1, false, n);
+        System.out.println("READALOUD bench: " + Math.min(4, cores) + " engines, one thread each: " + String.format("%.1f", four) + " sentences a minute");
+    }
+
     private static String decode(String v) {
         try {
             Object o = new org.json.JSONTokener(v).nextValue();

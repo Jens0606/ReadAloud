@@ -6,9 +6,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Prepares speech for documents in the background, one sentence at a time.
@@ -52,6 +54,11 @@ public final class PrepCore {
     public interface Synth {
         /** (Re)loads the voice model to run on this many threads. */
         void load(int threads) throws Exception;
+
+        /** As {@link #load(int)}; {@code spin}: idle threads wait actively (faster, but hotter). */
+        default void load(int threads, boolean spin) throws Exception {
+            load(threads);
+        }
 
         Audio synth(long[] ids, String voice) throws Exception;
 
@@ -137,6 +144,7 @@ public final class PrepCore {
         Job job;
         int index = -1;
         int threads;
+        boolean spin;
         double rest;
         boolean live;
         String blocked;
@@ -152,7 +160,29 @@ public final class PrepCore {
     private static final int LOW_BATTERY = 15;
 
     private final File root;
-    private final Synth synth;
+    /** One voice engine, and the thread that uses it. With the fast effort two of them work side by side. */
+    private static final class Worker {
+        final int id;
+        final Synth synth;
+        /** threads * 2 + (spinning ? 1 : 0) of the loaded model; 0 = not loaded */
+        int loaded;
+        /** the document this worker is making a sentence of, or null */
+        String doc;
+        Thread thread;
+
+        Worker(int id, Synth synth) {
+            this.id = id;
+            this.synth = synth;
+        }
+
+        int threads() {
+            return loaded >> 1;
+        }
+    }
+
+    private final Worker[] workers;
+    /** "doc#sentence" of every sentence being made right now, so two workers never make the same one. */
+    private final Set<String> inFlight = new HashSet<>();
     private final Encoder encoder;
     private final Device device;
     private final Listener listener;
@@ -166,10 +196,7 @@ public final class PrepCore {
     private String liveDoc;
     private int liveIndex;
     private long liveAt;
-    private Thread worker;
     private volatile boolean running;
-    private int loadedThreads;
-    private String currentDoc;
     private double emaMs;
     private double rtf;
     private int encoderFailures;
@@ -177,12 +204,18 @@ public final class PrepCore {
     private boolean lastWorking;
     private boolean lastWaiting;
     private boolean activityKnown;
-    private String crashed = "";
-    private int crashedDeaths;
+    /** Sentences that were being made when the app died, with how many times that happened. */
+    private final Map<String, Integer> crashed = new HashMap<>();
 
     public PrepCore(File root, Synth synth, Encoder encoder, Device device, Listener listener) {
+        this(root, new Synth[] {synth}, encoder, device, listener);
+    }
+
+    /** The first engine always works; the others only join in with the fast effort. */
+    public PrepCore(File root, Synth[] synths, Encoder encoder, Device device, Listener listener) {
         this.root = root;
-        this.synth = synth;
+        this.workers = new Worker[synths.length];
+        for (int k = 0; k < synths.length; k++) workers[k] = new Worker(k, synths[k]);
         this.encoder = encoder;
         this.device = device;
         this.listener = listener;
@@ -195,21 +228,26 @@ public final class PrepCore {
     public synchronized void start() {
         if (running) return;
         running = true;
-        worker = new Thread(this::loop, "readaloud-prep");
-        worker.setPriority(Thread.MIN_PRIORITY + 1);
-        worker.setDaemon(true);
-        worker.start();
+        for (Worker w : workers) {
+            Thread t = new Thread(() -> loop(w), w.id == 0 ? "readaloud-prep" : "readaloud-prep-" + w.id);
+            t.setPriority(Thread.MIN_PRIORITY + 1);
+            t.setDaemon(true);
+            w.thread = t;
+            t.start();
+        }
     }
 
     public void shutdown() {
-        Thread t;
+        List<Thread> threads = new ArrayList<>();
         synchronized (this) {
             running = false;
-            t = worker;
-            worker = null;
+            for (Worker w : workers) {
+                if (w.thread != null) threads.add(w.thread);
+                w.thread = null;
+            }
             notifyAll();
         }
-        if (t != null) {
+        for (Thread t : threads) {
             try {
                 t.join(30_000);
             } catch (InterruptedException ignored) {
@@ -231,12 +269,16 @@ public final class PrepCore {
     // the app died during that sentence; if that happens twice for the same
     // sentence it is skipped, so one bad sentence cannot cause a crash loop.
 
-    private File inflightFile() {
-        return new File(new File(root, "prep"), "inflight.tsv");
+    private File inflightFile(int worker) {
+        return new File(new File(root, "prep"), worker == 0 ? "inflight.tsv" : "inflight-" + worker + ".tsv");
     }
 
     private void checkInflight() {
-        File f = inflightFile();
+        for (int k = 0; k < Math.max(workers.length, 2); k++) checkInflight(k);
+    }
+
+    private void checkInflight(int worker) {
+        File f = inflightFile(worker);
         if (!f.isFile()) return;
         try {
             String[] p = new String(ClipStore.readAll(f), StandardCharsets.UTF_8).trim().split("\t");
@@ -254,18 +296,17 @@ public final class PrepCore {
                 store(j).writeClip(index, null, "none", 0, 0, "");
                 f.delete();
             } else {
-                writeInflight(doc, index, deaths);
-                crashed = doc + "#" + index;
-                crashedDeaths = deaths;
+                writeInflight(worker, doc, index, deaths);
+                crashed.put(doc + "#" + index, deaths);
             }
         } catch (Exception e) {
             f.delete();
         }
     }
 
-    private void writeInflight(String doc, int index, int deaths) {
+    private void writeInflight(int worker, String doc, int index, int deaths) {
         try {
-            File f = inflightFile();
+            File f = inflightFile(worker);
             f.getParentFile().mkdirs();
             try (FileOutputStream o = new FileOutputStream(f)) {
                 o.write((clean(doc) + "\t" + index + "\t" + deaths).getBytes(StandardCharsets.UTF_8));
@@ -425,7 +466,10 @@ public final class PrepCore {
         j.error = "";
         ClipStore s = store(j);
         if (skip != null) s.setSkip(skip);
-        if (keyIndex != null && s.syncKeys(keyIndex, keys) > 0) currentDoc = null; // say afresh how far this job is
+        if (keyIndex != null && s.syncKeys(keyIndex, keys) > 0) {
+            // say afresh how far this job is
+            for (Worker w : workers) if (j.doc.equals(w.doc)) w.doc = null;
+        }
         saveJobs();
         notifyAll();
         return status(j);
@@ -585,6 +629,29 @@ public final class PrepCore {
         }
     }
 
+    /** True while the second engine should work too: only with the fast effort, on a tablet with enough cores, and while all is well. */
+    private boolean parallelOn() {
+        return effort == Effort.FAST && workers.length > 1 && device.cores() >= 6 && crashed.isEmpty()
+            && device.thermal() < THERMAL_MODERATE && blockReason() == null;
+    }
+
+    /** How many threads each engine gets: all but one core in all, shared out. */
+    private int threadsPerWorker(Effort e) {
+        if (e == Effort.FAST && parallelOn()) return Math.max(1, (Math.max(1, device.cores()) - 1) / Math.min(2, workers.length));
+        return threadsFor(e);
+    }
+
+    private boolean anyWorking() {
+        for (Worker w : workers) if (w.doc != null) return true;
+        return false;
+    }
+
+    private int workingCount() {
+        int n = 0;
+        for (Worker w : workers) if (w.doc != null) n++;
+        return Math.max(1, n);
+    }
+
     private double restFor(Effort e) {
         return e == Effort.GENTLE ? 0.6 : e == Effort.BALANCED ? 0.1 : 0;
     }
@@ -599,9 +666,14 @@ public final class PrepCore {
         return null;
     }
 
-    private Plan plan() {
+    private Plan plan(Worker w) {
         Plan p = new Plan();
         int thermal = device.thermal();
+        // The second engine only helps when everything is set for speed.
+        if (w.id > 0 && !(parallelOn() && w.id < 2)) {
+            p.waitMs = 3000;
+            return p;
+        }
         // 1. The sentence being listened to, and the ones after it, come first.
         if (liveActive() && thermal < THERMAL_CRITICAL) {
             Job j = jobs.get(liveDoc);
@@ -609,12 +681,13 @@ public final class PrepCore {
                 try {
                     ClipStore s = store(j);
                     int window = j.paused ? LIVE_AHEAD : s.total;
-                    int i = nextForward(s, liveIndex, window);
+                    int i = nextForward(s, liveIndex, window, j.doc, inFlight);
                     if (i >= 0) {
                         p.job = j;
                         p.index = i;
                         p.live = true;
-                        p.threads = Math.max(threadsFor(effort), threadsFor(Effort.BALANCED));
+                        p.threads = parallelOn() ? threadsPerWorker(effort) : Math.max(threadsFor(effort), threadsFor(Effort.BALANCED));
+                        p.spin = effort != Effort.GENTLE;
                         return p;
                     }
                     if (hasTokenGap(s, liveIndex, Math.min(window, LIVE_AHEAD))) {
@@ -638,15 +711,19 @@ public final class PrepCore {
                     p.waitMs = Math.min(p.waitMs, 30_000);
                     break;
                 }
-                int i = s.nextTodo(j.focus, s.total);
+                final String doc = j.doc;
+                int i = s.nextTodo(j.focus, s.total, k -> inFlight.contains(doc + "#" + k));
                 if (i >= 0) {
                     p.job = j;
                     p.index = i;
-                    p.threads = threadsFor(effort);
+                    p.threads = threadsPerWorker(effort);
+                    // Idle threads wait actively only when speed is what was asked for (it makes the tablet warmer).
+                    p.spin = effort == Effort.FAST;
                     p.rest = restFor(effort);
                     if (thermal >= THERMAL_MODERATE) {
                         // Warm: fewer threads and longer breathers.
                         p.threads = Math.min(p.threads, threadsFor(Effort.GENTLE));
+                        p.spin = false;
                         p.rest = Math.max(p.rest, 1.0);
                     }
                     return p;
@@ -661,10 +738,11 @@ public final class PrepCore {
     }
 
     /** Next sentence to prepare at or after {@code from}, looking at most {@code window} sentences ahead. */
-    private static int nextForward(ClipStore s, int from, int window) {
+    private static int nextForward(ClipStore s, int from, int window, String doc, Set<String> busy) {
         int end = Math.min(s.total, from + Math.max(1, window));
         for (int i = Math.max(0, from); i < end; i++) {
-            if (!s.isDone(i)) return s.hasTokens(i) ? i : -1; // keep order: wait for tokens of the next one
+            if (s.isDone(i) || busy.contains(doc + "#" + i)) continue;
+            return s.hasTokens(i) ? i : -1; // keep order: wait for tokens of the next one
         }
         return -1;
     }
@@ -675,6 +753,11 @@ public final class PrepCore {
         return false;
     }
 
+    private boolean isRunning(String doc) {
+        for (Worker w : workers) if (doc.equals(w.doc)) return true;
+        return false;
+    }
+
     private Status status(Job j) {
         Status st = new Status();
         st.doc = j.doc;
@@ -682,7 +765,7 @@ public final class PrepCore {
         st.title = j.title;
         st.total = j.total;
         st.rtf = rtf;
-        st.threads = loadedThreads;
+        for (Worker w : workers) st.threads += w.threads();
         try {
             ClipStore s = store(j);
             st.done = Math.min(j.total, s.doneCount());
@@ -692,13 +775,13 @@ public final class PrepCore {
             else if (!j.error.isEmpty()) {
                 st.state = j.error.startsWith("voice:") ? "voice" : "error";
                 st.message = j.error.startsWith("voice:") ? j.error.substring(6) : j.error;
-            } else if (j.doc.equals(currentDoc)) st.state = "running";
+            } else if (isRunning(j.doc)) st.state = "running";
             else if (j.paused && !live) st.state = "paused";
             else if (block != null && !live) st.state = block;
             else if (s.nextTodo(j.focus, s.total) < 0) st.state = "tokens";
             else st.state = "queued";
             int left = j.total - st.done;
-            if (emaMs > 0 && left > 0 && ("running".equals(st.state) || "queued".equals(st.state))) st.eta = Math.round(left * emaMs / 1000.0);
+            if (emaMs > 0 && left > 0 && ("running".equals(st.state) || "queued".equals(st.state))) st.eta = Math.round(left * emaMs / workingCount() / 1000.0);
         } catch (IOException e) {
             st.state = "error";
             st.message = String.valueOf(e.getMessage());
@@ -728,29 +811,31 @@ public final class PrepCore {
 
     // ---------- the worker ----------
 
-    private void loop() {
+    private void loop(Worker w) {
         long idleSince = 0;
         while (running) {
             Plan plan;
+            String key = null;
             synchronized (this) {
                 if (!running) break;
                 try {
-                    plan = plan();
+                    plan = plan(w);
                 } catch (Throwable t) {
                     // Never let an unexpected problem end the worker (or the app).
                     plan = new Plan();
                     plan.waitMs = 5000;
                 }
                 if (plan.index < 0) {
-                    currentDoc = null;
-                    emitAll();
-                    activity(false, plan.blocked != null);
+                    w.doc = null;
+                    if (w.id == 0) emitAll();
+                    activity(anyWorking(), plan.blocked != null);
                     long now = System.currentTimeMillis();
                     if (idleSince == 0) idleSince = now;
-                    // Free the voice model's memory when nothing has happened for a while.
-                    if (loadedThreads != 0 && now - idleSince > 90_000) {
-                        synth.close();
-                        loadedThreads = 0;
+                    // Free the voice model's memory when nothing has happened for a while
+                    // (the second engine, which is only for speed, soon).
+                    if (w.loaded != 0 && now - idleSince > (w.id == 0 ? 90_000 : 6_000)) {
+                        w.synth.close();
+                        w.loaded = 0;
                     }
                     try {
                         wait(plan.waitMs);
@@ -760,16 +845,24 @@ public final class PrepCore {
                     continue;
                 }
                 idleSince = 0;
-                currentDoc = plan.job.doc;
+                w.doc = plan.job.doc;
+                key = plan.job.doc + "#" + plan.index;
+                inFlight.add(key);
             }
             activity(true, false);
-            work(plan);
+            try {
+                work(plan, w);
+            } finally {
+                synchronized (this) {
+                    inFlight.remove(key);
+                }
+            }
         }
-        synth.close();
-        loadedThreads = 0;
+        w.synth.close();
+        w.loaded = 0;
     }
 
-    private void work(Plan plan) {
+    private void work(Plan plan, Worker w) {
         Job j = plan.job;
         int i = plan.index;
         long t0 = System.currentTimeMillis();
@@ -791,19 +884,20 @@ public final class PrepCore {
                 }
                 return;
             }
-            if (loadedThreads != plan.threads) {
-                synth.close();
-                loadedThreads = 0;
-                synth.load(plan.threads);
-                loadedThreads = plan.threads;
+            int want = plan.threads * 2 + (plan.spin ? 1 : 0);
+            if (w.loaded != want) {
+                w.synth.close();
+                w.loaded = 0;
+                w.synth.load(plan.threads, plan.spin);
+                w.loaded = want;
             }
             long ts = System.currentTimeMillis();
-            writeInflight(j.doc, i, (j.doc + "#" + i).equals(crashed) ? crashedDeaths : 0);
+            writeInflight(w.id, j.doc, i, crashed.getOrDefault(j.doc + "#" + i, 0));
             Audio a;
             try {
-                a = synth.synth(tok.ids, j.voice);
+                a = w.synth.synth(tok.ids, j.voice);
             } finally {
-                inflightFile().delete();
+                inflightFile(w.id).delete();
             }
             long synthMs = System.currentTimeMillis() - ts;
             float peak = 0;
@@ -821,6 +915,7 @@ public final class PrepCore {
                 if (s.tokenStamp(i) != stamp) return;
                 s.writeClip(i, e.data, e.ext, a.pcm.length, a.sampleRate, a.durations);
                 failures.remove(j.doc + "#" + i);
+                crashed.remove(j.doc + "#" + i);
                 double seconds = a.pcm.length / (double) a.sampleRate;
                 if (seconds > 0.3) rtf = rtf == 0 ? synthMs / 1000.0 / seconds : rtf * 0.8 + 0.2 * (synthMs / 1000.0 / seconds);
             }
@@ -848,7 +943,7 @@ public final class PrepCore {
                 boolean finished = s.complete();
                 if (finished || now - lastStatusAt > 1000) {
                     lastStatusAt = now;
-                    if (finished) currentDoc = null;
+                    if (finished) w.doc = null;
                     emit(status(j));
                 }
             }
@@ -856,7 +951,7 @@ public final class PrepCore {
             synchronized (this) {
                 if (!current(j)) return;
                 j.error = "voice:" + e.getMessage();
-                currentDoc = null;
+                w.doc = null;
                 emit(status(j));
             }
         } catch (Throwable e) {
@@ -866,14 +961,15 @@ public final class PrepCore {
                 int n = failures.merge(key, 1, Integer::sum);
                 // Start the voice afresh next time; it may have got into a bad state.
                 try {
-                    synth.close();
+                    w.synth.close();
                 } catch (RuntimeException ignored) {}
-                loadedThreads = 0;
+                w.loaded = 0;
                 if (n >= 2) {
                     // This sentence cannot be spoken: record that and move on.
                     try {
                         store(j).writeClip(i, null, "none", 0, 0, "");
                         failures.remove(key);
+                        crashed.remove(key);
                     } catch (IOException io) {
                         j.error = String.valueOf(io.getMessage());
                     }
@@ -884,7 +980,7 @@ public final class PrepCore {
                     j.error = String.valueOf(e.getMessage() == null ? e.toString() : e.getMessage());
                     failures.remove(j.doc + "#all");
                 }
-                currentDoc = null;
+                w.doc = null;
                 emit(status(j));
                 try {
                     wait(1000);

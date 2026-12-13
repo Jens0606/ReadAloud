@@ -22,6 +22,13 @@ public class PrepCoreTest {
         volatile boolean voiceMissing;
         volatile boolean loaded;
 
+        final List<Boolean> spins = Collections.synchronizedList(new ArrayList<>());
+
+        public void load(int threads, boolean spin) throws Exception {
+            spins.add(spin);
+            load(threads);
+        }
+
         public void load(int threads) throws Exception {
             if (voiceMissing) throw new PrepCore.VoiceMissingException("Voice not downloaded");
             loads.add(threads);
@@ -393,5 +400,84 @@ public class PrepCoreTest {
         assertEquals("aaaabbbb", r.key);
         assertEquals("new", r.phonemes);
         assertTrue(synth.spoken.contains(77));
+    }
+
+    // ----- two engines side by side (fast effort) -----
+
+    private PrepCore twoEngines(FakeSynth a, FakeSynth b) {
+        PrepCore.Encoder enc = (pcm, rate) -> new PrepCore.Encoded(new byte[] {1, 2, 3, 4}, "ogg");
+        core.shutdown();
+        core = new PrepCore(root, new PrepCore.Synth[] {a, b}, enc, device, events);
+        return core;
+    }
+
+    @Test
+    public void fastEffortMakesSentencesOnTwoEnginesAtOnceAndNeverTwiceTheSame() throws Exception {
+        FakeSynth second = new FakeSynth();
+        synth.delayMs = 15;
+        second.delayMs = 15;
+        PrepCore c = twoEngines(synth, second);
+        c.setEffort(PrepCore.Effort.FAST, false);
+        c.startJob("d", "emma", "Doc", 60, "fp", null, false, 0);
+        c.addTokens("d", "emma", range(0, 60), ids(0, 60), phonemes(0, 60));
+        c.start();
+        await(() -> "done".equals(state("d")), 10000);
+        assertFalse("the first engine worked", synth.spoken.isEmpty());
+        assertFalse("the second engine worked", second.spoken.isEmpty());
+        List<Integer> all = new ArrayList<>(synth.spoken);
+        all.addAll(second.spoken);
+        assertEquals("every sentence was made exactly once", 60, all.size());
+        assertEquals(60, new java.util.HashSet<>(all).size());
+        assertEquals(60, c.statusOf("d").done);
+        // 8 cores: seven threads in all, three for each engine, waiting actively.
+        assertEquals(List.of(3), new ArrayList<>(synth.loads.subList(0, 1)));
+        assertEquals(List.of(3), new ArrayList<>(second.loads.subList(0, 1)));
+        assertTrue(synth.spins.get(0) && second.spins.get(0));
+    }
+
+    @Test
+    public void otherEffortsUseTheFirstEngineOnly() throws Exception {
+        FakeSynth second = new FakeSynth();
+        PrepCore c = twoEngines(synth, second);
+        c.setEffort(PrepCore.Effort.BALANCED, false);
+        c.startJob("d", "emma", "Doc", 20, "fp", null, false, 0);
+        c.addTokens("d", "emma", range(0, 20), ids(0, 20), phonemes(0, 20));
+        c.start();
+        await(() -> "done".equals(state("d")), 10000);
+        assertEquals(20, synth.spoken.size());
+        assertTrue(second.spoken.isEmpty());
+        assertTrue("no busy waiting at the balanced effort", synth.spins.stream().noneMatch(b -> b));
+    }
+
+    @Test
+    public void aWarmTabletGoesBackToOneEngine() throws Exception {
+        FakeSynth second = new FakeSynth();
+        device.thermal = PrepCore.THERMAL_MODERATE;
+        PrepCore c = twoEngines(synth, second);
+        c.setEffort(PrepCore.Effort.FAST, false);
+        c.startJob("d", "emma", "Doc", 12, "fp", null, false, 0);
+        c.addTokens("d", "emma", range(0, 12), ids(0, 12), phonemes(0, 12));
+        c.start();
+        await(() -> "done".equals(state("d")), 20000);
+        assertTrue(second.spoken.isEmpty());
+        assertTrue("no busy waiting when warm", synth.spins.stream().noneMatch(b -> b));
+    }
+
+    private static int[] range(int from, int to) {
+        int[] r = new int[to - from];
+        for (int k = 0; k < r.length; k++) r[k] = from + k;
+        return r;
+    }
+
+    private static long[][] ids(int from, int to) {
+        long[][] r = new long[to - from][];
+        for (int k = 0; k < r.length; k++) r[k] = new long[] {0, from + k, 0};
+        return r;
+    }
+
+    private static String[] phonemes(int from, int to) {
+        String[] r = new String[to - from];
+        for (int k = 0; k < r.length; k++) r[k] = "p" + (from + k);
+        return r;
     }
 }

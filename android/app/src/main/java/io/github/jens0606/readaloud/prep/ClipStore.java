@@ -358,12 +358,17 @@ public final class ClipStore {
 
     /** Next sentence at or after {@code from} (wrapping round) that can be prepared now, or -1. */
     public synchronized int nextTodo(int from, int limit) {
+        return nextTodo(from, limit, i -> false);
+    }
+
+    /** As above, passing over the sentences {@code busy} says someone is already making. */
+    public synchronized int nextTodo(int from, int limit, java.util.function.IntPredicate busy) {
         if (total == 0) return -1;
         int start = Math.max(0, Math.min(total - 1, from));
         int n = Math.min(total, limit);
         for (int k = 0; k < n; k++) {
             int i = (start + k) % total;
-            if (!done.get(i) && !skip.get(i) && tokenAt[i] >= 0) return i;
+            if (!done.get(i) && !skip.get(i) && tokenAt[i] >= 0 && !busy.test(i)) return i;
         }
         return -1;
     }

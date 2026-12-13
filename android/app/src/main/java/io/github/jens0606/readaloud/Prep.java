@@ -40,8 +40,12 @@ final class Prep implements PrepCore.Listener, PrepCore.Device {
         this.app = app;
         power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
         File files = app.getFilesDir();
-        engine = new KokoroEngine(new File(new File(files, "kokoro"), "model.onnx"), new File(new File(files, "kokoro"), "voices"));
-        core = new PrepCore(files, engine, new OpusEncoder(), this, this);
+        File model = new File(new File(files, "kokoro"), "model.onnx");
+        File voices = new File(new File(files, "kokoro"), "voices");
+        engine = new KokoroEngine(model, voices);
+        // A second engine on the same files: with the fast effort two sentences are made at once,
+        // which uses the tablet's cores far better than one sentence on many threads.
+        core = new PrepCore(files, new PrepCore.Synth[] {engine, new KokoroEngine(model, voices)}, new OpusEncoder(), this, this);
         core.start();
     }
 

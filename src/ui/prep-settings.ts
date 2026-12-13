@@ -9,7 +9,7 @@ import { openSheet } from './sheet';
 const EFFORTS: { id: Effort; title: string; desc: string }[] = [
   { id: 'gentle', title: 'Gentle', desc: 'Coolest and quietest; takes the longest. Good while you are using the tablet for other things.' },
   { id: 'balanced', title: 'Balanced (recommended)', desc: 'About half of the tablet’s power, with short breathers.' },
-  { id: 'fast', title: 'Fast', desc: 'Nearly all of the tablet’s power. Quickest, but the tablet may get warm; best while charging.' },
+  { id: 'fast', title: 'Fast', desc: 'Nearly all of the tablet’s power, making two sentences at once. Quickest, but the tablet gets warm; best while charging. It slows down by itself if the tablet gets too warm.' },
 ];
 
 export function prepSettingsSection(): HTMLElement {
