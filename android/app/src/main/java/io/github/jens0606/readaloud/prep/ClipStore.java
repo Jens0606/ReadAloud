@@ -436,6 +436,115 @@ public final class ClipStore {
         return new Clip(f, samples, rate, p.length > 4 ? p[4] : "");
     }
 
+    // ---------- text that changed ----------
+
+    /**
+     * The document's sentences were numbered again (its text was read again).
+     * Carries over everything stored for a sentence whose wording is the same
+     * as before: {@code newToOld[j]} is the old number of new sentence j, or -1.
+     * The store must not be open. The new store is built next to the old one
+     * and swapped in at the end, so nothing is lost if this is cut short.
+     *
+     * @return how many sentences with audio were kept
+     */
+    public static int remap(File dir, int oldTotal, int newTotal, String info, int[] newToOld) throws IOException {
+        File parent = dir.getParentFile();
+        File fresh = new File(parent, dir.getName() + ".remap");
+        File old = new File(parent, dir.getName() + ".old");
+        deleteRecursively(fresh);
+        deleteRecursively(old);
+        if (!fresh.mkdirs() || !new File(fresh, "clips").mkdirs()) throw new IOException("Cannot create " + fresh);
+        String[] tokenLines = lastLines(new File(dir, "tokens.tsv"), oldTotal);
+        String[] metaLines = lastLines(new File(dir, "meta.tsv"), oldTotal);
+        boolean[] used = new boolean[Math.max(0, oldTotal)];
+        int kept = 0;
+        try (FileOutputStream tok = new FileOutputStream(new File(fresh, "tokens.tsv"));
+             FileOutputStream meta = new FileOutputStream(new File(fresh, "meta.tsv"))) {
+            for (int j = 0; j < newTotal && j < newToOld.length; j++) {
+                int i = newToOld[j];
+                if (i < 0 || i >= oldTotal || used[i]) continue;
+                String t = tokenLines[i];
+                String m = metaLines[i];
+                if (t == null && m == null) continue;
+                String[] mp = m == null ? null : m.split("\t", 5);
+                File src = null;
+                if (mp != null && mp.length >= 4 && !"none".equals(mp[1])) {
+                    src = new File(new File(dir, "clips"), i + "." + mp[1]);
+                    if (!src.isFile() || src.length() == 0) { m = null; mp = null; }
+                }
+                if (t == null && m == null) continue;
+                used[i] = true;
+                if (t != null) tok.write((j + t.substring(t.indexOf('\t')) + "\n").getBytes(StandardCharsets.UTF_8));
+                if (m != null) {
+                    if (src != null) link(src, new File(new File(fresh, "clips"), j + "." + mp[1]));
+                    meta.write((j + m.substring(m.indexOf('\t')) + "\n").getBytes(StandardCharsets.UTF_8));
+                    kept++;
+                }
+            }
+            tok.getFD().sync();
+            meta.getFD().sync();
+        }
+        try (FileOutputStream o = new FileOutputStream(new File(fresh, "info.tsv"))) {
+            o.write(info.getBytes(StandardCharsets.UTF_8));
+            o.getFD().sync();
+        }
+        try (FileOutputStream o = new FileOutputStream(new File(fresh, "complete"))) {
+            o.write('1');
+            o.getFD().sync();
+        }
+        swapIn(dir);
+        return kept;
+    }
+
+    /** Puts a finished {@code .remap} store in place of the old one (also after a cut-short swap). */
+    public static void swapIn(File dir) {
+        File parent = dir.getParentFile();
+        File fresh = new File(parent, dir.getName() + ".remap");
+        File old = new File(parent, dir.getName() + ".old");
+        if (new File(fresh, "complete").isFile()) {
+            if (dir.exists() && !old.exists() && !dir.renameTo(old)) return;
+            if (!dir.exists() && fresh.renameTo(dir)) new File(dir, "complete").delete();
+        }
+        deleteRecursively(old);
+        if (!new File(fresh, "complete").isFile()) deleteRecursively(fresh);
+        else if (dir.exists()) deleteRecursively(fresh);
+    }
+
+    private static void link(File from, File to) throws IOException {
+        try {
+            java.nio.file.Files.createLink(to.toPath(), from.toPath());
+        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+            try (FileInputStream in = new FileInputStream(from); FileOutputStream out = new FileOutputStream(to)) {
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.getFD().sync();
+            }
+        }
+    }
+
+    /** The newest complete line stored for each sentence (tokens or meta); taken-back ones are null. */
+    private static String[] lastLines(File f, int total) throws IOException {
+        String[] out = new String[Math.max(0, total)];
+        if (!f.isFile()) return out;
+        String all = new String(readAll(f), StandardCharsets.UTF_8);
+        int from = 0;
+        while (from < all.length()) {
+            int nl = all.indexOf('\n', from);
+            if (nl < 0) break; // a half-written last line is ignored
+            String line = all.substring(from, nl);
+            from = nl + 1;
+            int tab = line.indexOf('\t');
+            if (tab <= 0) continue;
+            try {
+                int i = Integer.parseInt(line.substring(0, tab));
+                if (i < 0 || i >= total) continue;
+                out[i] = line.endsWith("\t!") && line.length() == tab + 2 ? null : line;
+            } catch (NumberFormatException ignored) {}
+        }
+        return out;
+    }
+
     public synchronized void close() {
         try {
             if (tokensOut != null) tokensOut.close();

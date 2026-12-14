@@ -261,6 +261,25 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
         });
     }
 
+    /** The text was read again: sentences that read the same keep their audio. */
+    @PluginMethod
+    public void remapDoc(PluginCall call) {
+        io.execute(() -> {
+            try {
+                int total = call.getInt("total", 0);
+                String[] parts = call.getString("map", "").split(",", -1);
+                int[] map = new int[total];
+                for (int k = 0; k < total; k++) map[k] = k < parts.length && !parts[k].isEmpty() ? Integer.parseInt(parts[k]) : -1;
+                int kept = prep.core.remap(call.getString("doc", ""), total, call.getString("fingerprint", ""), map);
+                JSObject o = new JSObject();
+                o.put("kept", kept);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
     @PluginMethod
     public void setEffort(PluginCall call) {
         prep.core.setEffort(PrepCore.Effort.parse(call.getString("effort", "balanced")), Boolean.TRUE.equals(call.getBoolean("onlyCharging", false)));

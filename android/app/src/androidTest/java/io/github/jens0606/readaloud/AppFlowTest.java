@@ -213,6 +213,17 @@ public class AppFlowTest {
             assertTrue("the preparation service showed its notification", shown);
             System.out.println("READALOUD job: " + st.done + "/" + st.total + " rtf " + st.rtf + " threads " + st.threads);
 
+            // ---- the text is read again: the audio that took so long to make must stay ----
+            eval("document.querySelector('.card .card-head .icon-btn').click();return 1;");
+            waitFor("the card menu", "document.querySelector('.menu-dialog .menu-item')", 10_000);
+            eval("[].forEach.call(document.querySelectorAll('.menu-dialog .menu-item'),function(b){if(/Redo text extraction/.test(b.textContent))b.click();});return 1;");
+            waitFor("the text to be read again", "[].some.call(document.querySelectorAll('.toast'),function(t){return /extracted again/.test(t.textContent)})", 120_000);
+            Thread.sleep(1500);
+            PrepCore.Status reread = Prep.get(current()).core.statuses().get(0);
+            System.out.println("READALOUD after re-reading: " + reread.state + " " + reread.done + "/" + reread.total);
+            assertEquals("every prepared sentence is still prepared after the text was read again", st.done, reread.done);
+            assertEquals("done", reread.state);
+
             // ---- open it: a new document is shown as text with bionic reading (bold word starts) ----
             click(".card .card-title");
             String opened = waitFor("the document as text", "(function(){var t=document.querySelector('.reader-text');"

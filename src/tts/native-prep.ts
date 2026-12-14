@@ -6,7 +6,8 @@ import { getDoc, getText, preparedSet } from '../db';
 import { onSettings, settings, speechRules } from '../settings';
 import { classify, Spoken } from '../spoken';
 import { buildModel, textFingerprint, type TextModel } from '../textmodel';
-import type { DocMeta } from '../types';
+import type { DocMeta, DocText } from '../types';
+import { sentenceMap } from './remap';
 import { engine, kokoroStyleName } from './builtin';
 import { kokoroWordTimes } from './kokoro-common';
 import { Prep, type NativeStatus } from './native-plugin';
@@ -97,6 +98,24 @@ class NativePrep extends EventTarget {
       this.docs.set(docId, d);
     }
     return d;
+  }
+
+  /**
+   * The text was read again. Audio already prepared for sentences that say the
+   * same is kept (under their new numbers); the rest is made again.
+   */
+  async remap(docId: string, before: DocText, after: DocText): Promise<number> {
+    this.forgetDoc(docId);
+    const was = buildModel(before);
+    const now = buildModel(after);
+    const map = sentenceMap(was.sentences.map((s) => s.text), now.sentences.map((s) => s.text));
+    try {
+      const r = await Prep.remapDoc({ doc: docId, total: now.sentences.length, fingerprint: textFingerprint(now), map: map.map((v) => (v < 0 ? '' : String(v))).join(',') });
+      return r.kept;
+    } catch (e) {
+      console.warn('[prep] could not keep the prepared audio', e);
+      return 0;
+    }
   }
 
   /** Text changed (extracted again): forget what we know about it. */

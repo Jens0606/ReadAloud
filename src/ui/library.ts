@@ -498,9 +498,12 @@ export async function renderLibrary(root: HTMLElement) {
     const ui = progressPanel(`Re-reading “${d.title}”…`);
     try {
       await reextract(d.id, ui.onProgress, ui.onOcrNeeded);
-      // Sentence numbering may have changed: prepared audio no longer matches.
-      preparer.forget(d.id);
-      await deleteAudio(d.id);
+      // Sentence numbering may have changed. In the app, audio for sentences that
+      // say the same is kept; the web version starts again.
+      if (!isApp) {
+        preparer.forget(d.id);
+        await deleteAudio(d.id);
+      }
       toast(`Text of “${d.title}” extracted again.`);
     } catch (err) {
       console.error(err);

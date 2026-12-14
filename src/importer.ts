@@ -2,7 +2,8 @@
 // that was pasted, web articles and photos of pages. Whatever the source, the
 // result is the same: a stored file, its text page by page, and a library card.
 import { extractPdf, type ExtractProgress } from './extract';
-import { db, getDoc, getFile, saveNewDoc } from './db';
+import { db, getDoc, getFile, getText, saveNewDoc } from './db';
+import { isApp } from './platform';
 import { safeFileName } from './files';
 import { settings } from './settings';
 import { GEOMETRY_VERSION, sourceOf, type DocMeta, type DocText, type SourceKind } from './types';
@@ -308,8 +309,14 @@ export async function reextract(
     updated = { ...meta, pageCount: read.paged.pages.length, charCount: read.paged.charCount };
     text = { id, pages: read.paged.pages, geom: GEOMETRY_VERSION, headings: read.paged.headings };
   }
+  const before = await getText(id).catch(() => undefined);
   const d = await db();
   const tx = d.transaction(['docs', 'texts'], 'readwrite');
   await Promise.all([tx.objectStore('docs').put(updated), tx.objectStore('texts').put(text), tx.done]);
+  // Audio already prepared stays valid for every sentence that still says the same.
+  if (isApp && before) {
+    const { nativePrep } = await import('./tts/native-prep');
+    await nativePrep.remap(id, before, text);
+  }
   return updated;
 }

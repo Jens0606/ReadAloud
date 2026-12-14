@@ -387,6 +387,7 @@ public final class PrepCore {
             storeInfo.remove(key);
         }
         File dir = storeDir(doc, voice);
+        ClipStore.swapIn(dir);
         File info = new File(dir, "info.tsv");
         if (info.isFile()) {
             String have = new String(ClipStore.readAll(info), StandardCharsets.UTF_8).trim();
@@ -512,6 +513,59 @@ public final class PrepCore {
         saveJobs();
         notifyAll();
         emit(status(j));
+    }
+
+    /**
+     * The document's text was read again and its sentences numbered afresh:
+     * keeps the audio of every sentence that still reads the same, in every
+     * voice, and points the document's job at the new numbering.
+     * {@code newToOld[j]} is the old number of new sentence j (-1: none).
+     *
+     * @return how many sentences kept their audio
+     */
+    public synchronized int remap(String doc, int newTotal, String fingerprint, int[] newToOld) throws IOException {
+        List<String> open = new ArrayList<>();
+        for (String k : stores.keySet()) if (k.startsWith(doc + "/")) open.add(k);
+        File[] have = new File(new File(root, "audio"), safe(doc)).listFiles();
+        if (have != null) for (File v : have) if (v.isDirectory() && !v.getName().endsWith(".remap") && !v.getName().endsWith(".old")) ClipStore.swapIn(v);
+        for (String k : open) {
+            stores.remove(k).close();
+            storeInfo.remove(k);
+        }
+        int kept = 0;
+        File docDir = new File(new File(root, "audio"), safe(doc));
+        File[] voices = docDir.listFiles();
+        String info = newTotal + "\t" + clean(fingerprint);
+        if (voices != null) {
+            for (File v : voices) {
+                String name = v.getName();
+                if (!v.isDirectory() || name.endsWith(".remap") || name.endsWith(".old")) continue;
+                File infoFile = new File(v, "info.tsv");
+                if (!infoFile.isFile()) continue;
+                int oldTotal;
+                try {
+                    oldTotal = Integer.parseInt(new String(ClipStore.readAll(infoFile), StandardCharsets.UTF_8).trim().split("\t", -1)[0]);
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                kept = Math.max(kept, ClipStore.remap(v, oldTotal, newTotal, info, newToOld));
+            }
+        }
+        Job j = jobs.get(doc);
+        if (j != null) {
+            Job n = new Job();
+            n.doc = j.doc;
+            n.voice = j.voice;
+            n.title = j.title;
+            n.total = newTotal;
+            n.fingerprint = clean(fingerprint);
+            n.paused = j.paused;
+            n.focus = Math.max(0, Math.min(Math.max(0, newTotal - 1), j.focus));
+            jobs.put(doc, n);
+            saveJobs();
+        }
+        notifyAll();
+        return kept;
     }
 
     /** Forgets a document's job and, if asked, deletes all audio prepared for it. */

@@ -463,6 +463,38 @@ public class PrepCoreTest {
         assertTrue("no busy waiting when warm", synth.spins.stream().noneMatch(b -> b));
     }
 
+    @Test
+    public void audioSurvivesTheTextBeingReadAgain() throws Exception {
+        core.startJob("d", "emma", "Doc", 10, "fp-old", null, false, 0);
+        tokens("d", 0, 10);
+        core.start();
+        await(() -> "done".equals(state("d")), 5000);
+        int made = synth.spoken.size();
+        assertEquals(10, made);
+        // The text is read again: two new sentences come in at the front, old 3 changed its wording,
+        // and old 9 is gone. New numbers 0,1 are new; 2..4 = old 0..2; 5 = changed; 6..10 = old 4..8.
+        int[] map = {-1, -1, 0, 1, 2, -1, 4, 5, 6, 7, 8};
+        int kept = core.remap("d", 11, "fp-new", map);
+        assertEquals(8, kept);
+        // The same job continues with the new numbering and nothing kept is made again.
+        core.startJob("d", "emma", "Doc", 11, "fp-new", null, false, 0);
+        PrepCore.ClipResult r = core.getClip("d", "emma", 2);
+        assertNotNull(r);
+        assertNotNull(r.clip.file);
+        assertEquals("p0", r.phonemes); // new 2 is the old sentence 0
+        assertNotNull(core.getClip("d", "emma", 10).clip.file); // old 8
+        assertNull(core.getClip("d", "emma", 5)); // wording changed: to be made again
+        assertNull(core.getClip("d", "emma", 0));
+        tokens("d", 0, 2);
+        tokens("d", 5, 6);
+        await(() -> "done".equals(state("d")), 5000);
+        assertEquals(made + 3, synth.spoken.size()); // only 0, 1 and 5 were made
+        // And it still holds after the app starts again.
+        core.shutdown();
+        core = newCore();
+        assertEquals(11, core.statusOf("d").done);
+    }
+
     private static int[] range(int from, int to) {
         int[] r = new int[to - from];
         for (int k = 0; k < r.length; k++) r[k] = from + k;
