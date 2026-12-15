@@ -14,6 +14,9 @@ export interface NativeStatus {
   message: string;
   rtf: number;
   threads: number;
+  /** Android thermal status: 0 cool, 1 light, 2 moderate (slowed), 3 severe (paused) */
+  thermal?: number;
+  effort?: string;
 }
 
 export interface NativeClip {

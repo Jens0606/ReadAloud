@@ -127,6 +127,10 @@ public final class PrepCore {
         /** seconds of work per second of speech; 0 if unknown */
         public double rtf;
         public int threads;
+        /** Android thermal status of the tablet (0 cool … 4 critical) */
+        public int thermal;
+        /** gentle, balanced or fast */
+        public String effort = "";
     }
 
     private static final class Job {
@@ -774,7 +778,13 @@ public final class PrepCore {
                     // Idle threads wait actively only when speed is what was asked for (it makes the tablet warmer).
                     p.spin = effort == Effort.FAST;
                     p.rest = restFor(effort);
-                    if (thermal >= THERMAL_MODERATE) {
+                    if (thermal >= THERMAL_MODERATE && effort == Effort.FAST) {
+                        // The fast effort was asked for: warm is not dangerous (the tablet protects itself,
+                        // and "severe" pauses everything), so it keeps half the cores and short breathers.
+                        p.threads = Math.min(p.threads, Math.max(threadsFor(Effort.GENTLE), Math.max(1, device.cores()) / 2));
+                        p.spin = false;
+                        p.rest = Math.max(p.rest, 0.25);
+                    } else if (thermal >= THERMAL_MODERATE) {
                         // Warm: fewer threads and longer breathers.
                         p.threads = Math.min(p.threads, threadsFor(Effort.GENTLE));
                         p.spin = false;
@@ -819,6 +829,8 @@ public final class PrepCore {
         st.title = j.title;
         st.total = j.total;
         st.rtf = rtf;
+        st.thermal = device.thermal();
+        st.effort = effort.name().toLowerCase(java.util.Locale.ROOT);
         for (Worker w : workers) st.threads += w.threads();
         try {
             ClipStore s = store(j);

@@ -51,6 +51,8 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
         o.put("message", s.message);
         o.put("rtf", s.rtf);
         o.put("threads", s.threads);
+        o.put("thermal", s.thermal);
+        o.put("effort", s.effort);
         return o;
     }
 

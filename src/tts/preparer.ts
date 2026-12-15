@@ -25,6 +25,8 @@ export interface PrepStatus {
   /** estimated seconds left */
   eta: number | null;
   message?: string;
+  /** what the tablet is doing right now, in words (app only): threads in use and whether it is slowed by warmth */
+  detail?: string;
 }
 
 const QUEUE_KEY = 'prepQueue';
@@ -239,6 +241,14 @@ function countIn(set: Set<number>, idx: number[]): number {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function runningDetail(s: NativeStatus): string {
+  const parts: string[] = [];
+  if (s.threads > 0) parts.push(`${s.threads} processor thread${s.threads === 1 ? '' : 's'} working`);
+  if (s.effort) parts.push(`${s.effort[0].toUpperCase()}${s.effort.slice(1)} setting`);
+  if ((s.thermal ?? 0) >= 2) parts.push('slowed because the tablet is warm');
+  return parts.join(' · ');
+}
+
 function fromNative(s: NativeStatus): PrepStatus {
   const map: Record<string, PrepStatus['state']> = {
     running: 'running', queued: 'queued', tokens: 'queued', paused: 'paused', voice: 'needs-voice',
@@ -247,6 +257,7 @@ function fromNative(s: NativeStatus): PrepStatus {
   return {
     docId: s.doc, voiceId: 'kokoro-' + s.voice, done: s.done, total: s.total,
     state: map[s.state] ?? 'idle', eta: s.eta > 0 ? s.eta : null, message: s.message || undefined,
+    detail: s.state === 'running' ? runningDetail(s) : undefined,
   };
 }
 
