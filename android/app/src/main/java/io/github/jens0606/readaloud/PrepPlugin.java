@@ -53,6 +53,7 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
         o.put("threads", s.threads);
         o.put("thermal", s.thermal);
         o.put("effort", s.effort);
+        o.put("busy", s.busy);
         return o;
     }
 
@@ -86,7 +87,31 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
         o.put("charging", prep.charging());
         o.put("battery", prep.battery());
         o.put("sdk", Build.VERSION.SDK_INT);
+        android.os.PowerManager pm = (android.os.PowerManager) getContext().getSystemService(android.content.Context.POWER_SERVICE);
+        o.put("powerSave", pm != null && pm.isPowerSaveMode());
+        o.put("unrestricted", pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
         call.resolve(o);
+    }
+
+    /** Asks (with the system's own question) to let the app run freely in the background. */
+    @PluginMethod
+    public void requestUnrestricted(PluginCall call) {
+        try {
+            android.content.Intent i = new android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                android.net.Uri.parse("package:" + getContext().getPackageName()));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            try {
+                android.content.Intent i = new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                call.resolve();
+            } catch (Exception e2) {
+                call.reject(String.valueOf(e2.getMessage()));
+            }
+        }
     }
 
     @PluginMethod

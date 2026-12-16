@@ -131,6 +131,8 @@ public final class PrepCore {
         public int thermal;
         /** gentle, balanced or fast */
         public String effort = "";
+        /** percent of the last minute the voice engine was busy making sound (-1: not known yet) */
+        public int busy = -1;
     }
 
     private static final class Job {
@@ -202,6 +204,9 @@ public final class PrepCore {
     private long liveAt;
     private volatile boolean running;
     private double emaMs;
+    private long winStart = System.currentTimeMillis();
+    private long winBusy;
+    private int busyPct = -1;
     private double rtf;
     private int encoderFailures;
     private long lastStatusAt;
@@ -831,6 +836,13 @@ public final class PrepCore {
         st.rtf = rtf;
         st.thermal = device.thermal();
         st.effort = effort.name().toLowerCase(java.util.Locale.ROOT);
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - winStart > 60_000) {
+            busyPct = (int) Math.min(100, Math.round(100.0 * winBusy / ((nowMs - winStart) * (double) (parallelOn() ? 2 : 1))));
+            winStart = nowMs;
+            winBusy = 0;
+        }
+        st.busy = busyPct;
         for (Worker w : workers) st.threads += w.threads();
         try {
             ClipStore s = store(j);
@@ -966,6 +978,9 @@ public final class PrepCore {
                 inflightFile(w.id).delete();
             }
             long synthMs = System.currentTimeMillis() - ts;
+            synchronized (this) {
+                winBusy += synthMs;
+            }
             float peak = 0;
             for (float v : a.pcm) {
                 if (v != v) { peak = 0; break; }

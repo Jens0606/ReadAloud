@@ -2,6 +2,7 @@
 // settings and from the library).
 import { isApp } from '../platform';
 import { settings, updateSettings, type Effort } from '../settings';
+import { Prep } from '../tts/native-plugin';
 import { preparer } from '../tts/preparer';
 import { h } from './dom';
 import { openSheet } from './sheet';
@@ -23,6 +24,7 @@ export function prepSettingsSection(): HTMLElement {
     };
     section.append(h('label', { class: 'radio-row' }, input, h('span', {}, h('strong', {}, e.title), h('small', {}, e.desc))));
   }
+  if (isApp) section.append(backgroundBox());
   const charging = h('input', { type: 'checkbox', class: 'switch', checked: settings().prepOnlyCharging });
   charging.onchange = () => {
     updateSettings({ prepOnlyCharging: charging.checked });
@@ -46,4 +48,37 @@ export function versionLine(): HTMLElement {
 
 export function openPrepSettings() {
   openSheet('Audio preparation', h('div', { class: 'settings' }, prepSettingsSection(), versionLine()));
+}
+
+/**
+ * Android slows or freezes apps that run with the screen off unless they are
+ * allowed to run freely. This shows whether ReadAloud is, and asks (with the
+ * system's own question) when it is not.
+ */
+function backgroundBox(): HTMLElement {
+  const box = h('div', { class: 'bg-run' });
+  const show = async () => {
+    try {
+      const d = await Prep.device();
+      const rows: HTMLElement[] = [];
+      if (d.unrestricted === false) {
+        const ask = h('button', { class: 'btn primary', type: 'button' }, 'Let ReadAloud run freely');
+        ask.onclick = () => { Prep.requestUnrestricted().catch(() => {}); };
+        rows.push(
+          h('p', {}, h('strong', {}, 'Preparing is being slowed down. '), 'The tablet puts apps to sleep to save battery, which makes audio preparation many times slower, especially with the screen off. Tap the button and choose Allow.'),
+          ask,
+        );
+      } else if (d.unrestricted) {
+        rows.push(h('p', { class: 'hint' }, '✓ ReadAloud is allowed to run freely in the background.'));
+      }
+      if (d.powerSave) rows.push(h('p', {}, h('strong', {}, 'Battery saver is on. '), 'It slows the whole tablet. Turn it off in the tablet’s Settings → Battery for faster preparation.'));
+      box.replaceChildren(...rows);
+    } catch {
+      box.replaceChildren();
+    }
+  };
+  void show();
+  // Coming back from the system's question (or from the tablet's settings) updates the box.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && box.isConnected) void show(); });
+  return box;
 }

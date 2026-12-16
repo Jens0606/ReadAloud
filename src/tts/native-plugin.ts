@@ -17,6 +17,8 @@ export interface NativeStatus {
   /** Android thermal status: 0 cool, 1 light, 2 moderate (slowed), 3 severe (paused) */
   thermal?: number;
   effort?: string;
+  /** percent of the last minute the voice engine was busy (-1: not known) */
+  busy?: number;
 }
 
 export interface NativeClip {
@@ -31,7 +33,9 @@ export interface NativeClip {
 }
 
 export interface PrepPlugin {
-  device(): Promise<{ cores: number; thermal: number; charging: boolean; battery: number; sdk: number }>;
+  device(): Promise<{ cores: number; thermal: number; charging: boolean; battery: number; sdk: number; powerSave?: boolean; unrestricted?: boolean }>;
+  /** Shows the system's question: may ReadAloud run freely in the background? */
+  requestUnrestricted(): Promise<void>;
   voiceReady(o: { voice: string }): Promise<{ model: boolean; voice: boolean }>;
   downloadVoice(o: { modelUrl: string; voiceUrl: string; voice: string }): Promise<void>;
   deleteVoiceFiles(o: { voice?: string; model?: boolean }): Promise<void>;
