@@ -90,6 +90,9 @@ Open ⚙ (in the library or while reading) → **Preparing audio in the backgrou
 
 * **Gentle / Balanced / Fast** – how much of the tablet's power is used. Fast works on two sentences at once with a second copy of the voice (the tablet needs 6 or more cores) and is the quickest; it goes back to one copy by itself when the tablet gets warm.
 * **Only while charging** – optional.
+* **Prepare this one first** (a book's ⋯ menu) moves a book to the front of the queue; the others wait their turn. Books are prepared one at a time because making the audio uses all of the tablet's power, so doing two at once would not finish sooner.
+* **Let ReadAloud run freely** (in this sheet, and offered once at the top of the library): without it the tablet puts the app to sleep with the screen off, which can make preparation many times slower. While a book is prepared its card shows the voice's speed, how many threads work and whether the tablet is slowing it for warmth.
+* Reading a book's text again (it happens once after some updates) reuses the scanned-page results already stored, so it does not scan the pages again.
 * ReadAloud slows down or pauses **by itself** when the tablet gets warm or the battery is low, and continues when it has cooled or is plugged in.
 * If a document's text is read again (an update to the reader, or “Redo text extraction”), the audio of every sentence that still says the same is kept; only changed sentences are made again.
 * Every sentence is saved the moment it is made. If the app is closed, or anything goes wrong, preparation carries on where it stopped; nothing starts again from the beginning.

@@ -73,7 +73,7 @@ function symbolBullets(items: TItem[]): Set<string> {
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const mark = cleanText(it.str).trim();
-    if (mark.length !== 1 || !it.face || /\d/.test(mark)) continue;
+    if (mark.length !== 1 || !it.face || /\d/.test(mark) || /\p{Lu}/u.test(mark)) continue;
     const before = items.slice(0, i).reverse().find((x) => x.str.trim() !== '');
     const first = !before || Math.abs(before.y - it.y) >= Math.max(before.size, it.size) * 0.5 || before.x >= it.x;
     const next = items.slice(i + 1, i + 6).find((x) => x.str.trim() !== '');
@@ -294,6 +294,10 @@ export function linesToParagraphGroups(lines: Line[]): Line[][] {
  */
 function markIndentedLists(groups: Line[][], left: number, width: number) {
   if (groups.length < 2) return;
+  // Pages whose paragraphs begin with a first-line indent (later lines start further left) are
+  // ordinary running text, not lists: one-line paragraphs in them must not become bullets.
+  const firstLineIndent = groups.some((g) => g.length >= 2 && g[0].x - g[1].x >= g[0].size * 0.6 && !g[0].bullet);
+  if (firstLineIndent) return;
   const hanging = groups.map((g) => {
     const first = g[0];
     if (first.bullet) return false;
@@ -408,9 +412,9 @@ export interface OcrLine extends OcrWord {
   conf?: number;
 }
 
-const SMALL_WORDS = /^(of|to|in|on|at|by|is|it|an|as|or|if|we|he|be|do|no|so|up|us|my|me|am|go|oh|ok|vs|Mr|Dr|St)$/i;
+const SMALL_WORDS = /^(of|to|in|on|at|by|is|it|an|as|or|if|we|he|be|do|no|so|up|us|my|me|am|go|oh|ok|vs|Mr|Mrs|Ms|Dr|St|Jr|Sr|Hmm|Shh|Psst|Mm)$/i;
 const SYMBOL_ONLY = /^[^\p{L}\p{N}]+$/u;
-const LOOKS_LIKE_WORD = /^(?=.*[aeiouyAEIOUY])[\p{L}][\p{L}'’-]*$|^\d[\d.,:/%-]*$|^[AIa]$|^\p{Lu}{2,}$/u;
+const LOOKS_LIKE_WORD = /^(?=.*[aeiouyAEIOUY])[\p{L}][\p{L}'’-]*$|^\d[\d.,:/%-]*$|^[AIa]$|^\p{Lu}{2,}$|^(?=.*\d)[\p{L}\p{N}'’.-]+$|^\p{Lu}(?:\.\p{Lu})+$|^\p{Lu}\p{Ll}+$/u;
 
 /**
  * Pictures (photos, logos, decorated covers) make the recogniser invent
@@ -421,7 +425,7 @@ export function ocrLineIsReal(text: string, conf?: number): boolean {
   const words = text.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w) => w.length > 0);
   if (words.length === 0) return false;
   if (conf !== undefined && conf < 45 && words.length >= 2) return false;
-  const good = words.filter((w) => LOOKS_LIKE_WORD.test(w) && !(w.length === 1 && /\p{L}/u.test(w) && !/^[AIa]$/.test(w))).length;
+  const good = words.filter((w) => (LOOKS_LIKE_WORD.test(w) || SMALL_WORDS.test(w)) && !(w.length === 1 && /\p{L}/u.test(w) && !/^[AIa]$/.test(w))).length;
   const long = words.filter((w) => w.length >= 4 && LOOKS_LIKE_WORD.test(w)).length;
   if (words.length <= 2) return good === words.length && (conf === undefined || conf >= 60 || long > 0);
   // short odd words (BF, TT, hs, v, N) are what junk is made of

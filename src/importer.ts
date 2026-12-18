@@ -292,14 +292,19 @@ export async function reextract(
   id: string,
   onProgress: (p: ExtractProgress) => void,
   onOcrNeeded: (pages: number) => void,
+  /** true: scanned pages are recognised again (the "Redo text extraction" menu); otherwise earlier results are reused. */
+  redoOcr = false,
 ): Promise<DocMeta> {
   const [meta, file] = await Promise.all([getDoc(id), getFile(id)]);
+  const before = await getText(id).catch(() => undefined);
   if (!meta || !file) throw new Error('Document not found');
   const source = sourceOf(meta);
   let updated: DocMeta;
   let text: DocText;
   if (source === 'pdf') {
-    const res = await extractPdf(await file.blob.arrayBuffer(), onProgress, onOcrNeeded);
+    const reuse = new Map<number, import('./types').PageText>();
+    if (!redoOcr && before) for (const pg of before.pages) if (pg.ocr) reuse.set(pg.page, pg);
+    const res = await extractPdf(await file.blob.arrayBuffer(), onProgress, onOcrNeeded, reuse);
     const charCount = res.pages.reduce((n, p) => n + p.paragraphs.reduce((m, s) => m + s.length, 0), 0);
     updated = { ...meta, pageCount: res.pageCount, ocrPages: res.ocrPages, charCount, cover: res.cover ?? meta.cover };
     text = { id, pages: res.pages, geom: GEOMETRY_VERSION };
@@ -309,14 +314,18 @@ export async function reextract(
     updated = { ...meta, pageCount: read.paged.pages.length, charCount: read.paged.charCount };
     text = { id, pages: read.paged.pages, geom: GEOMETRY_VERSION, headings: read.paged.headings };
   }
-  const before = await getText(id).catch(() => undefined);
-  const d = await db();
-  const tx = d.transaction(['docs', 'texts'], 'readwrite');
-  await Promise.all([tx.objectStore('docs').put(updated), tx.objectStore('texts').put(text), tx.done]);
   // Audio already prepared stays valid for every sentence that still says the same.
-  if (isApp && before) {
-    const { nativePrep } = await import('./tts/native-prep');
-    await nativePrep.remap(id, before, text);
+  // The plan is written down first, so closing the app half-way cannot lose it.
+  const keep = isApp && before ? (await import('./tts/native-prep')).nativePrep : undefined;
+  if (keep && before) keep.planRemap(id, before, text);
+  try {
+    const d = await db();
+    const tx = d.transaction(['docs', 'texts'], 'readwrite');
+    await Promise.all([tx.objectStore('docs').put(updated), tx.objectStore('texts').put(text), tx.done]);
+  } catch (e) {
+    keep?.cancelPending(id);
+    throw e;
   }
+  if (keep) await keep.applyPending(id);
   return updated;
 }

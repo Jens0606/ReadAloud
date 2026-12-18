@@ -143,6 +143,8 @@ export async function extractPdf(
   data: ArrayBuffer,
   onProgress: (p: ExtractProgress) => void,
   onOcrNeeded?: (pages: number) => void,
+  /** Scanned pages that were already recognised: used as they are, so reading the file again does not scan them again. */
+  reuseOcr?: Map<number, PageText>,
 ): Promise<ExtractResult> {
   const pdf = await openPdf(data);
   try {
@@ -182,12 +184,18 @@ export async function extractPdf(
 
     // Pages with (almost) no text but with pictures are probably scanned.
     const needOcr: number[] = [];
+    let reused = 0;
     for (const p of pages) {
       const chars = p.paragraphs.join('').length;
       if (chars < 20) {
         const page = await pdf.getPage(p.page);
-        if (await pageHasImages(page)) needOcr.push(p.page);
+        const has = await pageHasImages(page);
         page.cleanup();
+        const old = reuseOcr?.get(p.page);
+        if (has && old && old.ocr) {
+          pages[p.page - 1] = { ...old, page: p.page, w: sizes[p.page - 1].w, h: sizes[p.page - 1].h };
+          reused++;
+        } else if (has) needOcr.push(p.page);
       }
     }
 
@@ -220,7 +228,7 @@ export async function extractPdf(
       }
     }
 
-    return { title, pageCount: total, pages, ocrPages: needOcr.length, cover: await renderCover(pdf) };
+    return { title, pageCount: total, pages, ocrPages: needOcr.length + reused, cover: await renderCover(pdf) };
   } finally {
     await pdf.destroy();
   }

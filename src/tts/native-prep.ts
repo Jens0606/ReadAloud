@@ -8,6 +8,8 @@ import { classify, Spoken } from '../spoken';
 import { buildModel, textFingerprint, type TextModel } from '../textmodel';
 import type { DocMeta, DocText } from '../types';
 import { sentenceMap } from './remap';
+
+const PENDING = 'ra-remap-';
 import { engine, kokoroStyleName } from './builtin';
 import { kokoroWordTimes } from './kokoro-common';
 import { Prep, type NativeStatus } from './native-plugin';
@@ -22,6 +24,7 @@ export interface ReadyClip {
 class NativePrep extends EventTarget {
   private started: Promise<void> | null = null;
   private docs = new Map<string, { meta: DocMeta; model: TextModel; spoken: Spoken }>();
+  private pendingNow = new Map<string, { oldTotal: number; oldFingerprint: string; total: number; fingerprint: string; map: string }>();
   private rules = '';
   private feeding = new Map<string, Promise<void>>();
   private focus = new Map<string, number>();
@@ -105,17 +108,52 @@ class NativePrep extends EventTarget {
    * same is kept (under their new numbers); the rest is made again.
    */
   async remap(docId: string, before: DocText, after: DocText): Promise<number> {
+    this.planRemap(docId, before, after);
+    return this.applyPending(docId);
+  }
+
+  /**
+   * Written down BEFORE the new text is saved, so that if the app is closed in between,
+   * the renumbering still happens the next time that book is prepared (instead of the audio being thrown away).
+   */
+  planRemap(docId: string, before: DocText, after: DocText) {
     this.forgetDoc(docId);
     const was = buildModel(before);
     const now = buildModel(after);
     const map = sentenceMap(was.sentences.map((s) => s.text), now.sentences.map((s) => s.text));
+    const rec = {
+      oldTotal: was.sentences.length,
+      oldFingerprint: textFingerprint(was),
+      total: now.sentences.length,
+      fingerprint: textFingerprint(now),
+      map: map.map((v) => (v < 0 ? '' : String(v))).join(','),
+    };
+    try { localStorage.setItem(PENDING + docId, JSON.stringify(rec)); } catch { /* no storage: the remap below still runs */ }
+    this.pendingNow.set(docId, rec);
+  }
+
+  /** Does a renumbering that was planned but not finished. Safe to repeat. */
+  async applyPending(docId: string): Promise<number> {
+    let rec = this.pendingNow.get(docId);
+    if (!rec) {
+      try { const raw = localStorage.getItem(PENDING + docId); if (raw) rec = JSON.parse(raw); } catch { /* ignore */ }
+    }
+    if (!rec) return 0;
     try {
-      const r = await Prep.remapDoc({ doc: docId, total: now.sentences.length, fingerprint: textFingerprint(now), map: map.map((v) => (v < 0 ? '' : String(v))).join(',') });
+      const r = await Prep.remapDoc({ doc: docId, ...rec });
+      this.pendingNow.delete(docId);
+      try { localStorage.removeItem(PENDING + docId); } catch { /* ignore */ }
       return r.kept;
     } catch (e) {
-      console.warn('[prep] could not keep the prepared audio', e);
+      console.warn('[prep] could not keep the prepared audio (will try again)', e);
       return 0;
     }
+  }
+
+  /** Drops a plan whose new text was never saved. */
+  cancelPending(docId: string) {
+    this.pendingNow.delete(docId);
+    try { localStorage.removeItem(PENDING + docId); } catch { /* ignore */ }
   }
 
   /** Text changed (extracted again): forget what we know about it. */
@@ -131,6 +169,7 @@ class NativePrep extends EventTarget {
    */
   async ensureJob(docId: string, voiceId: string, o: { paused: boolean; focus?: number; spoken?: Spoken }): Promise<NativeStatus> {
     await this.init();
+    await this.applyPending(docId);
     const d = await this.doc(docId);
     // The open document knows best what is spoken (it may read a part that is normally left out).
     if (o.spoken) d.spoken = o.spoken;

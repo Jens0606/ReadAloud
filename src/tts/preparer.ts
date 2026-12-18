@@ -88,6 +88,13 @@ class WebPreparer extends EventTarget {
     return s;
   }
 
+  /** Moves a document to the front of the queue (and starts it). */
+  async first(docId: string) {
+    await this.init();
+    this.queue = [docId, ...this.queue.filter((d) => d !== docId)];
+    return this.start(docId);
+  }
+
   /** Add a document to the preparation queue (and start if idle). */
   async start(docId: string) {
     await this.init();
@@ -333,6 +340,16 @@ class Preparer extends EventTarget {
         docId, voiceId: settings().builtinVoice, done: 0, total: 0, state: 'error', eta: null, message: (e as Error).message,
       } satisfies PrepStatus }));
     }
+  }
+
+  /** Prepares this document next, ahead of the others waiting. */
+  async first(docId: string) {
+    if (this.native) {
+      await this.start(docId);
+      await Prep.prioritizeJob({ doc: docId }).catch(() => {});
+      return;
+    }
+    return this.web.first(docId);
   }
 
   pause(docId: string) {

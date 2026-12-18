@@ -428,3 +428,23 @@ describe('the key of a running heading', () => {
     expect(runningKey('Hiring')).not.toBe(runningKey('Firing'));
   });
 });
+
+describe('reviewed edge cases', () => {
+  it('tells scan nonsense from a short real page', async () => {
+    const { looksLikeScanNonsense } = await import('../src/spoken');
+    expect(looksLikeScanNonsense('\\ fom BF A SEE N F v or rat TT | hs cial WAGE" Ed -. — | 9 iS \\ J 1] 4 J] | 9g VY EE ea 7 Ny BR pall BF TX WIE 8')).toBe(true);
+    expect(looksLikeScanNonsense('Dear John, the meeting is on Friday at nine. Please bring the report and the signed forms.')).toBe(false);
+    expect(looksLikeScanNonsense('Preface')).toBe(false);
+  });
+  it('keeps labels such as (Step 1), and still drops (see Box 3) and (Figure 4)', async () => {
+    const { Spoken, classify } = await import('../src/spoken');
+    const { buildModel } = await import('../src/textmodel');
+    const doc = { id: 'x', geom: 2, pages: [{ page: 1, paragraphs: ['Mix the paste (Step 1) and wait (see Box 3). The result is shown below (Figure 4) as agreed.'] }] } as any;
+    const model = buildModel(doc);
+    const sp = new Spoken(model, classify(doc, model), { footnotes: true, tables: true, citations: true, contents: true, running: true, fixes: [] });
+    const said = model.sentences.map((x) => sp.text(x.index)).join(' ');
+    expect(said).toContain('(Step 1)');
+    expect(said).not.toContain('Box 3');
+    expect(said).not.toContain('Figure 4');
+  });
+});

@@ -492,22 +492,37 @@ public final class ClipStore {
             o.write('1');
             o.getFD().sync();
         }
-        swapIn(dir);
+        if (!swapIn(dir)) throw new IOException("Could not put the re-numbered audio in place");
         return kept;
     }
 
-    /** Puts a finished {@code .remap} store in place of the old one (also after a cut-short swap). */
-    public static void swapIn(File dir) {
+    /**
+     * Puts a finished {@code .remap} store in place of the old one, and finishes a swap that was cut
+     * short. Never throws away the only copy of a store.
+     *
+     * @return false when the swap could not be done (the old store is then still where it was)
+     */
+    public static boolean swapIn(File dir) {
         File parent = dir.getParentFile();
         File fresh = new File(parent, dir.getName() + ".remap");
         File old = new File(parent, dir.getName() + ".old");
         if (new File(fresh, "complete").isFile()) {
-            if (dir.exists() && !old.exists() && !dir.renameTo(old)) return;
-            if (!dir.exists() && fresh.renameTo(dir)) new File(dir, "complete").delete();
+            if (dir.exists()) {
+                deleteRecursively(old);
+                if (!dir.renameTo(old)) return false;
+            }
+            if (!fresh.renameTo(dir)) {
+                if (!dir.exists() && old.exists()) old.renameTo(dir);
+                return false;
+            }
+            new File(dir, "complete").delete();
+        } else {
+            deleteRecursively(fresh);
+            // cut short after the old store was moved aside, before the new one was ready: put it back
+            if (!dir.exists() && old.exists()) old.renameTo(dir);
         }
-        deleteRecursively(old);
-        if (!new File(fresh, "complete").isFile()) deleteRecursively(fresh);
-        else if (dir.exists()) deleteRecursively(fresh);
+        if (dir.exists()) deleteRecursively(old);
+        return true;
     }
 
     private static void link(File from, File to) throws IOException {

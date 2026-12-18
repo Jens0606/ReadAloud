@@ -46,8 +46,10 @@ export interface PrepPlugin {
   tokensNeeded(o: { doc: string; voice: string; from: number; max: number }): Promise<{ indices: number[] }>;
   pauseJob(o: { doc: string }): Promise<void>;
   resumeJob(o: { doc: string }): Promise<void>;
+  /** Moves the document's job to the front of the queue. */
+  prioritizeJob(o: { doc: string }): Promise<void>;
   /** The text was read again: `map` lists, per new sentence, the old sentence that says the same (empty: none). */
-  remapDoc(o: { doc: string; total: number; fingerprint: string; map: string }): Promise<{ kept: number }>;
+  remapDoc(o: { doc: string; oldTotal: number; oldFingerprint: string; total: number; fingerprint: string; map: string }): Promise<{ kept: number }>;
   removeJob(o: { doc: string; deleteAudio: boolean }): Promise<void>;
   setEffort(o: { effort: string; onlyCharging: boolean }): Promise<void>;
   live(o: { doc: string; voice: string; index: number }): Promise<void>;

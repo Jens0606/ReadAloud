@@ -174,6 +174,7 @@ const LEADERS = /[.·•_]{4,}|…{2,}|(?:\. ){3,}/;
 const ENTRY = /\p{L}.*?(?:\s*[.·•_…]{2,}\s*|\s+)(\d{1,4}|[ivxlc]{1,7})$/iu;
 const INDEX_ENTRY = /\p{L}.*?[,\s]\s*\d{1,4}(?:\s*[-–]\s*\d{1,4})?(?:,\s*\d{1,4}(?:\s*[-–]\s*\d{1,4})?)*\.?$/u;
 
+const LABEL_ONLY = /^(?:chapter|part|section|appendix|lesson|unit|module|day|week|question|exercise|problem|case|step)\s+(?:\d{1,3}|[ivxlc]{1,5}|[a-z])\.?$/i;
 const ROMAN = /^(?=[ivxlcdm])m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i;
 const BARE_PAGE_NUMBER = /^(?:(?:page|p\.?|pg\.?)\s*)?(?:\d{1,4}|[ivxlcdm]{1,7})(?:\s*(?:of|\/)\s*\d{1,4})?$/i;
 
@@ -206,6 +207,7 @@ function findRunning(doc: DocText, metrics: (Map<number, Metric> | null)[], body
       if (!t || t.length > 160) return;
       const inBand = v.bottom <= H * 0.11 || v.top >= H * 0.89;
       if (!inBand || (body > 0 && v.size > body * 1.3)) return;
+      if (LABEL_ONLY.test(t)) return; // "Chapter 3" alone at the top of a page is a heading, not a repeated line
       const at = `${pi}:${local}`;
       if (BARE_PAGE_NUMBER.test(t) && (/\d/.test(t) || ROMAN.test(t.replace(/^(?:page|p\.?|pg\.?)\s*/i, '')))) { bare.add(at); return; }
       const key = runningKey(t);
@@ -219,6 +221,20 @@ function findRunning(doc: DocText, metrics: (Map<number, Metric> | null)[], body
   const out = new Set<string>(bare);
   for (const e of found.values()) if (e.pages.size >= 3) for (const a of e.at) out.add(a);
   return out;
+}
+
+const REAL_SHORT = /^(?:a|i|of|to|in|on|at|by|is|it|an|as|or|if|we|he|be|do|no|so|up|us|my|me|am|go|oh|ok|mr|mrs|ms|dr|st|jr|sr|vs)$/i;
+
+/**
+ * Text read from a picture (a cover, a logo, a photo) comes out as nonsense such
+ * as "\\ fom BF A SEE N F v or rat TT | hs": few words, and many of them
+ * stray letters. A short real page ("Dear John, …") is not like that.
+ */
+export function looksLikeScanNonsense(text: string): boolean {
+  const words = text.split(/\s+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w) => /\p{L}/u.test(w));
+  if (words.length >= 40 || words.length < 6) return false;
+  const bad = words.filter((w) => (w.length <= 2 && !REAL_SHORT.test(w)) || (w.length <= 3 && !/[aeiouyAEIOUY]/.test(w))).length;
+  return bad / words.length >= 0.3;
 }
 
 /** Works out what each paragraph of a document is. */
@@ -263,7 +279,7 @@ export function classify(doc: DocText, model: TextModel): Layout {
     for (const l of locals) if (running.has(`${pi}:${l}`)) kind[g(l)] = KIND.running;
     // A scanned cover: the text view shows the picture, and what the scan
     // "read" from it is mostly nonsense, so the voice leaves it out.
-    if (pg.ocr && pi < 5 && pg.paragraphs.join(' ').split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length < 40) {
+    if (pg.ocr && pi < 5 && looksLikeScanNonsense(pg.paragraphs.join(' '))) {
       for (const l of locals) kind[g(l)] = KIND.running;
     }
 
@@ -516,19 +532,25 @@ const CITE_NUMBER = /\s*\[\d{1,3}(?:\s*[-–,;]\s*\d{1,3})*\]/g;
 const CITE_IBID = /\s*\((?:ibid\.?|op\.?\s*cit\.?|loc\.?\s*cit\.?)(?:[,:]?\s*(?:pp?\.?\s*)?\d{1,4}(?:\s*[-–]\s*\d{1,4})?)?\)/gi;
 
 /** (see Table 3.2) · (Figure 4) · (Chapter 5) · (see pages 12–14) · [Exhibit B] */
-const WHAT = ['Figures?', 'Figs?\\.?', 'Tables?', 'Exhibits?', 'Boxes', 'Box', 'Charts?', 'Chapters?', 'Ch\\.', 'Sections?', 'Parts?', 'Appendi(?:x|ces)', 'Pages?', 'pp?\\.', 'Equations?', 'Eq\\.', 'Steps?', 'Illustrations?', 'Photos?', 'Maps?', 'Diagrams?', 'Examples?', 'Cases?']
-  .map((w) => (/^[A-Z]/.test(w) ? `[${w[0]}${w[0].toLowerCase()}]${w.slice(1)}` : w))
-  .join('|')
-  .replace(/^/, '(?:') + ')';
+const caseless = (list: string[]) => '(?:' + list.map((w) => (/^[A-Z]/.test(w) ? `[${w[0]}${w[0].toLowerCase()}]${w.slice(1)}` : w)).join('|') + ')';
+/** Things that are cited as references wherever they stand in brackets: "(Figure 4)". */
+const WHAT = caseless(['Figures?', 'Figs?\\.?', 'Tables?', 'Exhibits?', 'Charts?', 'Chapters?', 'Ch\\.', 'Sections?', 'Appendi(?:x|ces)', 'Pages?', 'pp?\\.', 'Equations?', 'Eq\\.', 'Illustrations?', 'Diagrams?']);
+/** Words that are also ordinary labels ("(Step 1)", "(Example 3)"): only with "see …" in front. */
+const WHAT_SOFT = caseless(['Boxes', 'Box', 'Parts?', 'Steps?', 'Photos?', 'Maps?', 'Examples?', 'Cases?']);
 const WHICH = String.raw`(?:\d[\d.]*[a-z]?|[A-Z]\d{0,2}(?![\p{L}])|[IVXLC]{1,5}(?![\p{L}]))`;
-const REF_LEAD = String.raw`(?:(?:see|see\s+also|also\s+see|refer\s+to|cf\.?|compare|as\s+(?:shown|seen|discussed|described|noted|explained)\s+in|shown\s+in|discussed\s+in|described\s+in|e\.g\.,?)\s+)?`;
-const REF_ITEM = String.raw`${WHAT}\s*${WHICH}(?:\s*(?:[-–]|to)\s*${WHICH})?`;
+const REF_WORDS = String.raw`(?:see|see\s+also|also\s+see|refer\s+to|cf\.?|compare|as\s+(?:shown|seen|discussed|described|noted|explained)\s+in|shown\s+in|discussed\s+in|described\s+in|e\.g\.,?)\s+`;
 const REF_TAIL = String.raw`(?:\s+(?:for\s+(?:more\s+)?(?:details?|information|a\s+(?:full\s+)?discussion)|below|above|earlier|later|on\s+page\s+\d{1,4}))?`;
-const CITE_CROSS = new RegExp(String.raw`\s*[(\[]\s*${REF_LEAD}${REF_ITEM}(?:\s*(?:,|;|and|&)\s*(?:${WHAT}\s*)?${WHICH}(?:\s*(?:[-–]|to)\s*${WHICH})?)*${REF_TAIL}\s*[)\]]`, 'gu');
+function crossRef(what: string, leadRequired: boolean): RegExp {
+  const lead = leadRequired ? REF_WORDS : `(?:${REF_WORDS})?`;
+  const item = String.raw`${what}\s*${WHICH}(?:\s*(?:[-–]|to)\s*${WHICH})?`;
+  return new RegExp(String.raw`\s*[(\[]\s*${lead}${item}(?:\s*(?:,|;|and|&)\s*(?:${what}\s*)?${WHICH}(?:\s*(?:[-–]|to)\s*${WHICH})?)*${REF_TAIL}\s*[)\]]`, 'gu');
+}
+const CITE_CROSS = crossRef(WHAT, false);
+const CITE_CROSS_SOFT = crossRef(WHAT_SOFT, true);
 
 /** Removes citations and "(see Table 3)" style references in brackets from a sentence. */
 function withoutCitations(t: Mapped): Mapped {
-  return t.replace(CITE_NAMED, '').replace(CITE_YEAR, '').replace(CITE_NUMBER, '').replace(CITE_IBID, '').replace(CITE_CROSS, '');
+  return t.replace(CITE_NAMED, '').replace(CITE_YEAR, '').replace(CITE_NUMBER, '').replace(CITE_IBID, '').replace(CITE_CROSS, '').replace(CITE_CROSS_SOFT, '');
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

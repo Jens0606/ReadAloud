@@ -274,6 +274,13 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
     }
 
     @PluginMethod
+    public void prioritizeJob(PluginCall call) {
+        prep.core.prioritize(call.getString("doc", ""));
+        PrepService.ensureStarted(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
     public void resumeJob(PluginCall call) {
         prep.core.resume(call.getString("doc", ""));
         PrepService.ensureStarted(getContext());
@@ -297,7 +304,7 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
                 String[] parts = call.getString("map", "").split(",", -1);
                 int[] map = new int[total];
                 for (int k = 0; k < total; k++) map[k] = k < parts.length && !parts[k].isEmpty() ? Integer.parseInt(parts[k]) : -1;
-                int kept = prep.core.remap(call.getString("doc", ""), total, call.getString("fingerprint", ""), map);
+                int kept = prep.core.remap(call.getString("doc", ""), call.getInt("oldTotal", 0), call.getString("oldFingerprint", ""), total, call.getString("fingerprint", ""), map);
                 JSObject o = new JSObject();
                 o.put("kept", kept);
                 call.resolve(o);

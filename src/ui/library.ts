@@ -22,6 +22,7 @@ import { ambient } from '../music/ambient';
 import { openSound } from './sound';
 import { openStorage, restoreFromFile } from './storage';
 import { lastBackup } from '../backup';
+import { speedBanner } from './speed-banner';
 
 /** The "audio prepared" lines of the cards on screen, by document. */
 let prepEls = new Map<string, HTMLElement>();
@@ -150,7 +151,7 @@ export async function renderLibrary(root: HTMLElement) {
       addBtn,
       fileInput,
     ),
-    h('main', { class: 'library' }, updateBanner(), status, tools, chips, resume, heading, grid),
+    h('main', { class: 'library' }, updateBanner(), speedBanner(), status, tools, chips, resume, heading, grid),
   );
 
   let all: DocMeta[] = [];
@@ -411,6 +412,7 @@ export async function renderLibrary(root: HTMLElement) {
         { label: 'Rename', icon: icon('edit'), action: () => rename(d) },
         { label: 'Move to folder…', icon: icon('folder'), action: () => moveToFolder(d) },
         { label: 'Prepare audio now', icon: icon('voice'), action: () => preparer.start(d.id) },
+        { label: 'Prepare this one first', icon: icon('voice'), action: () => { preparer.first(d.id); toast(`“${d.title}” goes to the front of the queue.`, 3000); } },
         { label: 'Delete prepared audio', icon: icon('trash'), action: () => clearAudio(d) },
         { label: 'Redo text extraction', icon: icon('refresh'), action: () => redo(d) },
         ...(d.url ? [{ label: 'Open the web page', icon: icon('globe'), action: () => { window.open(d.url, '_blank', 'noopener'); } }] : []),
@@ -498,7 +500,7 @@ export async function renderLibrary(root: HTMLElement) {
     addBtn.disabled = true;
     const ui = progressPanel(`Re-reading “${d.title}”…`);
     try {
-      await reextract(d.id, ui.onProgress, ui.onOcrNeeded);
+      await reextract(d.id, ui.onProgress, ui.onOcrNeeded, true);
       // Sentence numbering may have changed. In the app, audio for sentences that
       // say the same is kept; the web version starts again.
       if (!isApp) {

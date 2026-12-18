@@ -514,6 +514,22 @@ public final class PrepCore {
         emit(status(j));
     }
 
+    /** Puts a document's job at the front of the queue: it is prepared next, ahead of the others. */
+    public synchronized void prioritize(String doc) {
+        Job j = jobs.get(doc);
+        if (j == null) return;
+        LinkedHashMap<String, Job> rest = new LinkedHashMap<>(jobs);
+        rest.remove(doc);
+        jobs.clear();
+        jobs.put(doc, j);
+        jobs.putAll(rest);
+        j.paused = false;
+        j.error = "";
+        saveJobs();
+        notifyAll();
+        emitAll();
+    }
+
     public synchronized void resume(String doc) {
         Job j = jobs.get(doc);
         if (j == null) return;
@@ -532,36 +548,42 @@ public final class PrepCore {
      *
      * @return how many sentences kept their audio
      */
-    public synchronized int remap(String doc, int newTotal, String fingerprint, int[] newToOld) throws IOException {
+    public synchronized int remap(String doc, int oldTotal, String oldFingerprint, int newTotal, String fingerprint, int[] newToOld) throws IOException {
         List<String> open = new ArrayList<>();
         for (String k : stores.keySet()) if (k.startsWith(doc + "/")) open.add(k);
-        File[] have = new File(new File(root, "audio"), safe(doc)).listFiles();
-        if (have != null) for (File v : have) if (v.isDirectory() && !v.getName().endsWith(".remap") && !v.getName().endsWith(".old")) ClipStore.swapIn(v);
         for (String k : open) {
             stores.remove(k).close();
             storeInfo.remove(k);
         }
         int kept = 0;
         File docDir = new File(new File(root, "audio"), safe(doc));
-        File[] voices = docDir.listFiles();
+        String oldInfo = oldTotal + "\t" + clean(oldFingerprint);
         String info = newTotal + "\t" + clean(fingerprint);
-        if (voices != null) {
-            for (File v : voices) {
-                String name = v.getName();
-                if (!v.isDirectory() || name.endsWith(".remap") || name.endsWith(".old")) continue;
+        File[] entries = docDir.listFiles();
+        if (entries != null) {
+            // names of voice folders, including ones left half-swapped by a crash
+            java.util.TreeSet<String> names = new java.util.TreeSet<>();
+            for (File v : entries) {
+                String n = v.getName();
+                if (n.endsWith(".remap")) n = n.substring(0, n.length() - 6);
+                else if (n.endsWith(".old")) n = n.substring(0, n.length() - 4);
+                names.add(n);
+            }
+            for (String n : names) {
+                File v = new File(docDir, n);
+                ClipStore.swapIn(v);
                 File infoFile = new File(v, "info.tsv");
-                if (!infoFile.isFile()) continue;
-                int oldTotal;
-                try {
-                    oldTotal = Integer.parseInt(new String(ClipStore.readAll(infoFile), StandardCharsets.UTF_8).trim().split("\t", -1)[0]);
-                } catch (NumberFormatException e) {
-                    continue;
-                }
+                if (!v.isDirectory() || !infoFile.isFile()) continue;
+                String have = new String(ClipStore.readAll(infoFile), StandardCharsets.UTF_8).trim();
+                if (have.equals(info.trim())) continue; // already done (this was run before)
+                if (!have.equals(oldInfo.trim())) continue; // made for some other text: not ours to renumber
                 kept = Math.max(kept, ClipStore.remap(v, oldTotal, newTotal, info, newToOld));
             }
         }
+        failures.keySet().removeIf(k -> k.startsWith(doc + "#"));
+        crashed.keySet().removeIf(k -> k.startsWith(doc + "#"));
         Job j = jobs.get(doc);
-        if (j != null) {
+        if (j != null && (j.total == newTotal && j.fingerprint.equals(clean(fingerprint)) || j.total == oldTotal && j.fingerprint.equals(clean(oldFingerprint)))) {
             Job n = new Job();
             n.doc = j.doc;
             n.voice = j.voice;

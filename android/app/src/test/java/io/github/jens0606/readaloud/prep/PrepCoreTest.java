@@ -464,6 +464,21 @@ public class PrepCoreTest {
     }
 
     @Test
+    public void aDocumentCanBeMovedToTheFrontOfTheQueue() throws Exception {
+        synth.delayMs = 40;
+        core.startJob("a", "emma", "First", 30, "fp-a", null, false, 0);
+        core.startJob("b", "emma", "Second", 6, "fp-b", null, false, 0);
+        core.addTokens("a", "emma", range(0, 30), ids(0, 30), phonemes(0, 30));
+        core.addTokens("b", "emma", range(0, 6), ids(0, 6), phonemes(0, 6));
+        core.start();
+        await(() -> synth.spoken.size() >= 2, 5000); // a is being made first
+        core.prioritize("b");
+        await(() -> "done".equals(state("b")), 10000);
+        assertTrue("a is still waiting when b is done: " + core.statusOf("a").done, core.statusOf("a").done < 30);
+        await(() -> "done".equals(state("a")), 20000);
+    }
+
+    @Test
     public void audioSurvivesTheTextBeingReadAgain() throws Exception {
         core.startJob("d", "emma", "Doc", 10, "fp-old", null, false, 0);
         tokens("d", 0, 10);
@@ -474,8 +489,12 @@ public class PrepCoreTest {
         // The text is read again: two new sentences come in at the front, old 3 changed its wording,
         // and old 9 is gone. New numbers 0,1 are new; 2..4 = old 0..2; 5 = changed; 6..10 = old 4..8.
         int[] map = {-1, -1, 0, 1, 2, -1, 4, 5, 6, 7, 8};
-        int kept = core.remap("d", 11, "fp-new", map);
+        int kept = core.remap("d", 10, "fp-old", 11, "fp-new", map);
         assertEquals(8, kept);
+        // Doing it again (the app was closed before it knew it had finished) changes nothing.
+        assertEquals(0, core.remap("d", 10, "fp-old", 11, "fp-new", map));
+        // Audio made for some other text is left alone, not renumbered.
+        assertEquals(0, core.remap("d", 99, "fp-other", 11, "fp-new", map));
         // The same job continues with the new numbering and nothing kept is made again.
         core.startJob("d", "emma", "Doc", 11, "fp-new", null, false, 0);
         PrepCore.ClipResult r = core.getClip("d", "emma", 2);

@@ -59,6 +59,8 @@ export interface Settings {
   lookHints: number;
   /** The short tour of the app has been shown (or what is new has been mentioned). */
   tourSeen: boolean;
+  /** The library's line about the tablet slowing audio preparation was dismissed. */
+  bgNoticeDismissed: boolean;
   /** Left out when reading aloud (they stay visible on the page). */
   skipFootnotes: boolean;
   skipTables: boolean;
@@ -144,6 +146,7 @@ const DEFAULTS: Settings = {
   bionicDefault: true,
   lookHints: 0,
   tourSeen: false,
+  bgNoticeDismissed: false,
   skipFootnotes: true,
   skipTables: true,
   skipCitations: true,

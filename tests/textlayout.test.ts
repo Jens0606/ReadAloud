@@ -267,3 +267,11 @@ describe('scanned pages: invented text from pictures', () => {
     expect(ocrLinesToParagraphs(lines)).toEqual(['Thirteenth U Edition']);
   });
 });
+
+describe('reviewed edge cases', () => {
+  it('keeps short real lines from scans: titles, abbreviations, numbers', async () => {
+    const { ocrLineIsReal } = await import('../src/textlayout');
+    for (const t of ['Mr. Brown', 'Dr. Ng', 'St. Paul', 'Mrs Smith', '3rd Edition', 'H2O', 'U.S. Army', 'Hmm.']) expect(ocrLineIsReal(t, 80), t).toBe(true);
+    expect(ocrLineIsReal('\\ fom BF A SEE N F v or rat TT | hs', 55)).toBe(false);
+  });
+});
