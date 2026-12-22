@@ -266,7 +266,9 @@ function fromNative(s: NativeStatus): PrepStatus {
   return {
     docId: s.doc, voiceId: 'kokoro-' + s.voice, done: s.done, total: s.total,
     state: map[s.state] ?? 'idle', eta: s.eta > 0 ? s.eta : null, message: s.message || undefined,
-    detail: s.state === 'running' ? runningDetail(s) : undefined,
+    detail: s.state === 'running' ? runningDetail(s)
+      : s.state === 'tokens' ? 'Waiting for ReadAloud to get the text ready. This part needs the app open for a minute or two; the rest carries on in the background.'
+      : undefined,
   };
 }
 

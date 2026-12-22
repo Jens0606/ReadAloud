@@ -95,7 +95,7 @@ async function renderPrep(el: HTMLElement, docId: string, st?: PrepStatus) {
   const bar = ['running', 'queued', 'hot', 'battery', 'charger'].includes(s.state) || (s.done > 0 && s.state !== 'done')
     ? h('div', { class: 'progress thin' }, h('div', { class: 'progress-fill', style: `width:${pct}%` }))
     : null;
-  const detail = s.state === 'running' && s.detail ? h('div', { class: 'prep-detail' }, s.detail) : '';
+  const detail = (s.state === 'running' || s.state === 'queued') && s.detail ? h('div', { class: 'prep-detail' }, s.detail) : '';
   el.replaceChildren(h('div', { class: 'prep-row' }, h('span', { class: 'prep-text' }, text), action), bar ?? '', detail);
 }
 
