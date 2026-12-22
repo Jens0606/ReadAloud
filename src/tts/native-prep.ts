@@ -150,6 +150,15 @@ class NativePrep extends EventTarget {
     }
   }
 
+  /**
+   * The reader was closed. What it chose to read on request (parts that are normally left out) must not
+   * stay part of the book's job, or the book would show as unfinished again.
+   */
+  async settle(docId: string, voiceId: string): Promise<void> {
+    this.docs.delete(docId);
+    await this.ensureJob(docId, voiceId, { paused: true });
+  }
+
   /** Drops a plan whose new text was never saved. */
   cancelPending(docId: string) {
     this.pendingNow.delete(docId);

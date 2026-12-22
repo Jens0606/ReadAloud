@@ -157,6 +157,8 @@ export class PiperNarrator implements NarratorLike {
     this.audio.pause();
     this.audio.removeAttribute('src');
     this.dropClips();
+    // Parts read on request (a table, a footnote) were only for this reading: the library goes back to what is normally spoken.
+    if (this.native && this.jobReady) nativePrep.settle(this.docId, this.voiceId!).catch(() => {});
   }
 
   private dropClips() {
