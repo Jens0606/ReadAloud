@@ -216,7 +216,7 @@ public class AppFlowTest {
             // ---- the text is read again: the audio that took so long to make must stay ----
             eval("document.querySelector('.card .card-head .icon-btn').click();return 1;");
             waitFor("the card menu", "document.querySelector('.menu-dialog .menu-item')", 10_000);
-            eval("[].forEach.call(document.querySelectorAll('.menu-dialog .menu-item'),function(b){if(/Redo text extraction/.test(b.textContent))b.click();});return 1;");
+            eval("[].forEach.call(document.querySelectorAll('.menu-dialog .menu-item'),function(b){if(/Read the text again/.test(b.textContent))b.click();});return 1;");
             waitFor("the text to be read again", "[].some.call(document.querySelectorAll('.toast'),function(t){return /extracted again/.test(t.textContent)})", 120_000);
             Thread.sleep(1500);
             PrepCore.Status reread = Prep.get(current()).core.statuses().get(0);

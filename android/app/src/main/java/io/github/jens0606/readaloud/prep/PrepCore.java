@@ -774,7 +774,7 @@ public final class PrepCore {
     }
 
     private String blockReason() {
-        int thermal = warmth();
+        int thermal = device.thermal(); // pausing follows the tablet's actual warmth, with no hold
         if (thermal >= THERMAL_SEVERE || (effort == Effort.GENTLE && thermal >= THERMAL_MODERATE)) return "hot";
         boolean charging = device.charging();
         if (onlyCharging && !charging) return "charger";
