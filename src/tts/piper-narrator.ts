@@ -474,8 +474,12 @@ export class PiperNarrator implements NarratorLike {
       if (c !== undefined) return c;
       nativePrep.live(this.docId, voiceId, i);
       const st = nativePrep.statuses.get(this.docId);
-      if (st?.state === 'voice') throw new Error('the voice needs to be downloaded again in ⚙ Settings');
-      if (st?.state === 'error') throw new Error(st.message || 'the voice engine reported a problem');
+      if (st?.state === 'voice' || st?.state === 'error') {
+        // Pressing Play again starts the job afresh instead of failing the same way at once.
+        this.jobReady = null;
+        if (st.state === 'voice') throw new Error('the voice needs to be downloaded again in ⚙ Settings');
+        throw new Error(st.message || 'the voice engine reported a problem');
+      }
       if (performance.now() - begun > 180_000) throw new Error('the voice did not respond');
       note(i > 0 ? 'Preparing next sentence…' : 'Preparing voice…');
       await nativePrep.nextEvent(700);

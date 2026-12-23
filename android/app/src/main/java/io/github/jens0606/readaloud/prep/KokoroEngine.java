@@ -69,6 +69,8 @@ public final class KokoroEngine implements PrepCore.Synth {
             // Idle threads sleep instead of spinning: slightly slower, much cooler.
             // (Spinning is for when speed is what was asked for.)
             opts.addConfigEntry("session.intra_op.allow_spinning", spin ? "1" : "0");
+            // Very small numbers in the audio maths are treated as zero: the same sound, less processor time.
+            opts.addConfigEntry("session.set_denormal_as_zero", "1");
             session = env.createSession(modelFile.getAbsolutePath(), opts);
         }
         for (String n : session.getInputNames()) if (!n.equals("style") && !n.equals("speed")) idsName = n;

@@ -292,7 +292,7 @@ export async function reextract(
   id: string,
   onProgress: (p: ExtractProgress) => void,
   onOcrNeeded: (pages: number) => void,
-  /** true: scanned pages are recognised again (the "Redo text extraction" menu); otherwise earlier results are reused. */
+  /** true: scanned pages are recognised again (the "Read the text again" menu); otherwise earlier results are reused. */
   redoOcr = false,
 ): Promise<DocMeta> {
   const [meta, file] = await Promise.all([getDoc(id), getFile(id)]);

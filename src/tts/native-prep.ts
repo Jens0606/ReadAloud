@@ -55,10 +55,11 @@ class NativePrep extends EventTarget {
         });
         await this.applyEffort();
         const { jobs } = await Prep.jobs();
-        for (const j of jobs) {
-          this.statuses.set(j.doc, j);
-          if (j.state !== 'done' && j.state !== 'paused') this.feed(j.doc, j.voice);
-        }
+        for (const j of jobs) this.statuses.set(j.doc, j);
+        // One book at a time, in queue order: feeding several at once only makes each slower.
+        (async () => {
+          for (const j of jobs) if (j.state !== 'done' && j.state !== 'paused') await this.feed(j.doc, j.voice);
+        })().catch(() => {});
       })().catch((e) => {
         this.started = null;
         throw e;
@@ -97,7 +98,7 @@ class NativePrep extends EventTarget {
       if (!meta || !text) throw new Error('Document not found');
       const model = buildModel(text);
       d = { meta, model, spoken: new Spoken(model, classify(text, model), speechRules()) };
-      if (this.docs.size >= 2) this.docs.delete(this.docs.keys().next().value!);
+      if (this.docs.size >= 4) this.docs.delete(this.docs.keys().next().value!);
       this.docs.set(docId, d);
     }
     return d;
@@ -221,19 +222,31 @@ class NativePrep extends EventTarget {
         // Looked up each round: what is spoken can change while this runs.
         const { model, spoken } = await this.doc(docId);
         const items: { i: number; ids: number[]; ph: string; k?: string }[] = [];
+        let hiccup = false;
         for (const i of indices) {
           if (!model.sentences[i]) continue;
           const text = spoken.text(i);
           const k = spoken.key(i) || undefined;
+          if (!text) {
+            items.push({ i, ids: [0, 0], ph: '', k }); // nothing to say: the service skips it
+            continue;
+          }
           try {
-            if (!text) throw new Error('nothing to say');
             const tok = await engine.tokenize(text, british);
             items.push({ i, ids: tok.ids, ph: tok.phonemes, k });
-          } catch {
-            items.push({ i, ids: [0, 0], ph: '', k }); // cannot be spoken: the service skips it
+          } catch (e) {
+            // A hiccup (the tokenizer timed out or was reset) must not make the sentence silent for good:
+            // what was done is handed over and the rest is tried again in a moment.
+            console.warn('[prep] could not tokenize sentence', i, e);
+            hiccup = true;
+            break;
           }
         }
-        await Prep.addTokens({ doc: docId, voice, items });
+        if (items.length) await Prep.addTokens({ doc: docId, voice, items });
+        if (hiccup) {
+          setTimeout(() => { this.feed(docId, voice); }, 5000);
+          break;
+        }
       }
     })()
       .catch((e) => console.warn('[prep] could not supply text', e))

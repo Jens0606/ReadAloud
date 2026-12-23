@@ -29,6 +29,9 @@ public class PrepService extends Service implements PrepCore.Listener {
     private static final int NOTE_ID = 41;
     private static final String ACTION_PAUSE = "io.github.jens0606.readaloud.PAUSE_ALL";
     private static final long IDLE_STOP_MS = 60_000;
+    /** How long one wake-lock renewal lasts; every status while working renews it. */
+    private static final long LOCK_MS = 15 * 60 * 1000L;
+    private static final int NOTE_WAITING_ID = 2;
 
     private static volatile boolean running;
 
@@ -97,6 +100,7 @@ public class PrepService extends Service implements PrepCore.Listener {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(NOTE_WAITING_ID);
         Notification n = build(pick());
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -144,6 +148,9 @@ public class PrepService extends Service implements PrepCore.Listener {
     @Override
     public void onStatus(PrepCore.Status s) {
         main.post(() -> {
+            // Working: keep the processor awake a while longer (the lock is renewed with every sentence,
+            // so it never runs out during a long night of preparing).
+            if (prep.working) wakeLock.acquire(LOCK_MS);
             PrepCore.Status p = pick();
             String key = p == null ? "" : p.doc + p.state + p.done;
             long now = System.currentTimeMillis();
@@ -163,7 +170,7 @@ public class PrepService extends Service implements PrepCore.Listener {
     public void onActivity(boolean working, boolean waiting) {
         main.post(() -> {
             // Keep the processor awake only while a sentence is being made.
-            if (working && !wakeLock.isHeld()) wakeLock.acquire(6 * 60 * 60 * 1000L);
+            if (working) wakeLock.acquire(LOCK_MS);
             else if (!working && wakeLock.isHeld()) wakeLock.release();
             main.removeCallbacks(stopIfIdle);
             if (!working && !waiting) main.postDelayed(stopIfIdle, IDLE_STOP_MS);
@@ -172,6 +179,13 @@ public class PrepService extends Service implements PrepCore.Listener {
 
     private void stopIfIdle() {
         if (prep.working || prep.waiting) return;
+        // Stopping with a book half done because the app must be opened: leave a note that stays.
+        PrepCore.Status p = pick();
+        if (p != null && ("tokens".equals(p.state) || "voice".equals(p.state))) {
+            Notification n = build(p);
+            n.flags &= ~Notification.FLAG_ONGOING_EVENT;
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTE_WAITING_ID, n);
+        }
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }

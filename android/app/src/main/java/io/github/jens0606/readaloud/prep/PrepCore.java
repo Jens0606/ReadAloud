@@ -144,6 +144,8 @@ public final class PrepCore {
         boolean paused;
         int focus;
         String error = "";
+        /** Every sentence is known to be stored: the store need not be opened to say so. */
+        boolean knownComplete;
     }
 
     private static final class Plan {
@@ -164,6 +166,9 @@ public final class PrepCore {
     private static final long LIVE_MS = 20_000;
     private static final int LIVE_AHEAD = 40;
     private static final int LOW_BATTERY = 15;
+    /** How long a warm reading keeps its effect after the tablet reports cooler again (package-visible for tests). */
+    long warmHoldMs = 180_000;
+    private long warmUntil;
 
     private final File root;
     /** One voice engine, and the thread that uses it. With the fast effort two of them work side by side. */
@@ -193,7 +198,8 @@ public final class PrepCore {
     private final Device device;
     private final Listener listener;
     private final LinkedHashMap<String, Job> jobs = new LinkedHashMap<>();
-    private final LinkedHashMap<String, ClipStore> stores = new LinkedHashMap<>();
+    /** Open stores, least recently used first. */
+    private final LinkedHashMap<String, ClipStore> stores = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<String, String> storeInfo = new HashMap<>();
     private final Map<String, Integer> failures = new HashMap<>();
 
@@ -420,14 +426,23 @@ public final class PrepCore {
         s = new ClipStore(dir, total);
         stores.put(key, s);
         storeInfo.put(key, want);
-        if (stores.size() > 4) {
-            String oldest = stores.keySet().iterator().next();
-            if (!oldest.equals(key)) {
-                stores.remove(oldest).close();
-                storeInfo.remove(oldest);
+        if (stores.size() > 8) {
+            // Close the one not used for longest, but never one a sentence is being made for.
+            for (String k : new ArrayList<>(stores.keySet())) {
+                if (k.equals(key) || inUse(k)) continue;
+                stores.remove(k).close();
+                storeInfo.remove(k);
+                break;
             }
         }
         return s;
+    }
+
+    /** True while a sentence of the store's document is being made. */
+    private boolean inUse(String storeKey) {
+        String doc = storeKey.substring(0, storeKey.lastIndexOf('/')) + "#";
+        for (String f : inFlight) if (f.startsWith(doc)) return true;
+        return false;
     }
 
     /** True while this is still the job for its document (not replaced or removed). */
@@ -474,6 +489,7 @@ public final class PrepCore {
         j.title = clean(title);
         j.focus = Math.max(0, Math.min(Math.max(0, total - 1), focus));
         j.error = "";
+        j.knownComplete = false;
         ClipStore s = store(j);
         if (skip != null) s.setSkip(skip);
         if (keyIndex != null && s.syncKeys(keyIndex, keys) > 0) {
@@ -690,7 +706,7 @@ public final class PrepCore {
     public synchronized boolean hasPendingWork() {
         for (Job j : jobs.values()) {
             try {
-                if (!j.paused && !store(j).complete()) return true;
+                if (!j.paused && !j.knownComplete && !store(j).complete()) return true;
             } catch (IOException ignored) {}
         }
         return liveActive();
@@ -714,10 +730,25 @@ public final class PrepCore {
         }
     }
 
+    /**
+     * The tablet's warmth, held for a while after it cools: the voice model is loaded afresh whenever
+     * the thread count changes, and a reading that flips between warm and cool every few seconds
+     * would otherwise have the engine spend its time reloading instead of speaking.
+     */
+    private int warmth() {
+        int t = device.thermal();
+        long now = System.currentTimeMillis();
+        if (t >= THERMAL_MODERATE) {
+            warmUntil = now + warmHoldMs;
+            return t;
+        }
+        return now < warmUntil ? THERMAL_MODERATE : t;
+    }
+
     /** True while the second engine should work too: only with the fast effort, on a tablet with enough cores, and while all is well. */
     private boolean parallelOn() {
         return effort == Effort.FAST && workers.length > 1 && device.cores() >= 6 && crashed.isEmpty()
-            && device.thermal() < THERMAL_MODERATE && blockReason() == null;
+            && warmth() < THERMAL_MODERATE && blockReason() == null;
     }
 
     /** How many threads each engine gets: all but one core in all, shared out. */
@@ -742,7 +773,7 @@ public final class PrepCore {
     }
 
     private String blockReason() {
-        int thermal = device.thermal();
+        int thermal = warmth();
         if (thermal >= THERMAL_SEVERE || (effort == Effort.GENTLE && thermal >= THERMAL_MODERATE)) return "hot";
         boolean charging = device.charging();
         if (onlyCharging && !charging) return "charger";
@@ -753,7 +784,7 @@ public final class PrepCore {
 
     private Plan plan(Worker w) {
         Plan p = new Plan();
-        int thermal = device.thermal();
+        int thermal = warmth();
         // The second engine only helps when everything is set for speed.
         if (w.id > 0 && !(parallelOn() && w.id < 2)) {
             p.waitMs = 3000;
@@ -787,10 +818,13 @@ public final class PrepCore {
         // 2. Background preparation, in queue order.
         String block = blockReason();
         for (Job j : jobs.values()) {
-            if (j.paused || !j.error.isEmpty()) continue;
+            if (j.paused || !j.error.isEmpty() || j.knownComplete) continue;
             try {
                 ClipStore s = store(j);
-                if (s.complete()) continue;
+                if (s.complete()) {
+                    j.knownComplete = true;
+                    continue;
+                }
                 if (block != null) {
                     p.blocked = block;
                     p.waitMs = Math.min(p.waitMs, 30_000);
@@ -866,9 +900,15 @@ public final class PrepCore {
         }
         st.busy = busyPct;
         for (Worker w : workers) st.threads += w.threads();
+        if (j.knownComplete) {
+            st.done = j.total;
+            st.state = "done";
+            return st;
+        }
         try {
             ClipStore s = store(j);
             st.done = Math.min(j.total, s.doneCount());
+            if (s.complete()) j.knownComplete = true;
             boolean live = liveActive() && j.doc.equals(liveDoc);
             String block = blockReason();
             if (s.complete()) st.state = "done";
@@ -985,7 +1025,10 @@ public final class PrepCore {
                 return;
             }
             int want = plan.threads * 2 + (plan.spin ? 1 : 0);
-            if (w.loaded != want) {
+            // Loading the model takes seconds. Someone listening is served by an engine that is
+            // already loaded with a similar thread count rather than kept waiting for a reload.
+            boolean closeEnough = plan.live && w.loaded != 0 && (w.loaded / 2) * 3 >= plan.threads * 2;
+            if (w.loaded != want && !closeEnough) {
                 w.synth.close();
                 w.loaded = 0;
                 w.synth.load(plan.threads, plan.spin);
@@ -1018,6 +1061,7 @@ public final class PrepCore {
                 if (s.tokenStamp(i) != stamp) return;
                 s.writeClip(i, e.data, e.ext, a.pcm.length, a.sampleRate, a.durations);
                 failures.remove(j.doc + "#" + i);
+                failures.remove(j.doc + "#all"); // only failures in a row stop a job
                 crashed.remove(j.doc + "#" + i);
                 double seconds = a.pcm.length / (double) a.sampleRate;
                 if (seconds > 0.3) rtf = rtf == 0 ? synthMs / 1000.0 / seconds : rtf * 0.8 + 0.2 * (synthMs / 1000.0 / seconds);

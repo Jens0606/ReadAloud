@@ -464,6 +464,26 @@ public class PrepCoreTest {
     }
 
     @Test
+    public void aWarmReadingKeepsItsEffectForAWhile() throws Exception {
+        synth.delayMs = 30;
+        core.warmHoldMs = 1500;
+        core.startJob("d", "emma", "Doc", 40, "fp", null, false, 0);
+        core.addTokens("d", "emma", range(0, 40), ids(0, 40), phonemes(0, 40));
+        core.start();
+        await(() -> synth.spoken.size() >= 2, 5000);
+        assertEquals("balanced: 4 threads", Integer.valueOf(4), synth.loads.get(0));
+        device.thermal = PrepCore.THERMAL_MODERATE;
+        await(() -> synth.loads.size() >= 2, 5000);
+        assertEquals("warm: gentle thread count", Integer.valueOf(2), synth.loads.get(1));
+        device.thermal = 0; // cooler again at once: the engine is not reloaded straight away
+        Thread.sleep(600);
+        assertEquals(2, synth.loads.size());
+        await(() -> synth.loads.size() >= 3, 5000); // after the hold it goes back to full speed
+        assertEquals(Integer.valueOf(4), synth.loads.get(2));
+        await(() -> "done".equals(state("d")), 20000);
+    }
+
+    @Test
     public void aDocumentCanBeMovedToTheFrontOfTheQueue() throws Exception {
         synth.delayMs = 40;
         core.startJob("a", "emma", "First", 30, "fp-a", null, false, 0);

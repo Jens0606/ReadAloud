@@ -403,6 +403,15 @@ export async function renderLibrary(root: HTMLElement) {
     return b;
   }
 
+  /** Preparing needs a voice: asks for one first when none is chosen yet. */
+  async function withVoice(fn: () => void) {
+    if (!settings().builtinVoice) {
+      const id = await voiceSetupDialog();
+      if (!id) return;
+    }
+    fn();
+  }
+
   function card(d: DocMeta): HTMLElement {
     const pct = Math.round(d.progress * 100);
     const moreBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': `More options for ${d.title}` }, icon('more'));
@@ -411,10 +420,16 @@ export async function renderLibrary(root: HTMLElement) {
       menu(moreBtn, [
         { label: 'Rename', icon: icon('edit'), action: () => rename(d) },
         { label: 'Move to folder…', icon: icon('folder'), action: () => moveToFolder(d) },
-        { label: 'Prepare audio now', icon: icon('voice'), action: () => preparer.start(d.id) },
-        { label: 'Prepare this one first', icon: icon('voice'), action: () => { preparer.first(d.id); toast(`“${d.title}” goes to the front of the queue.`, 3000); } },
+        { label: 'Prepare audio now', icon: icon('voice'), action: () => withVoice(() => preparer.start(d.id)) },
+        { label: 'Prepare this one first', icon: icon('voice'), action: () => withVoice(() => { preparer.first(d.id); toast(`“${d.title}” goes to the front of the queue.`, 3000); }) },
         { label: 'Delete prepared audio', icon: icon('trash'), action: () => clearAudio(d) },
-        { label: 'Redo text extraction', icon: icon('refresh'), action: () => redo(d) },
+        { label: 'Read the text again', icon: icon('refresh'), action: async () => {
+          if (d.ocrPages > 0) {
+            const ok = await confirmDialog('Read the scanned pages again?', `“${d.title}” has ${d.ocrPages} scanned page${d.ocrPages === 1 ? '' : 's'}. Recognising them again can take a long time (about 5–20 seconds a page) and needs this screen to stay open. The audio already prepared is kept.`, 'Read again');
+            if (!ok) return;
+          }
+          redo(d);
+        } },
         ...(d.url ? [{ label: 'Open the web page', icon: icon('globe'), action: () => { window.open(d.url, '_blank', 'noopener'); } }] : []),
         { label: 'Delete', icon: icon('trash'), danger: true, action: () => remove(d) },
       ]);
