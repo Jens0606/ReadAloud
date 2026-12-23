@@ -1,5 +1,6 @@
 import { settings, updateSettings } from '../settings';
 import { downloadSize, engine, isInstalled, listBuiltinVoices, removeVoice, type BuiltinVoice } from '../tts/builtin';
+import { confirmDialog } from './dialogs';
 import { h, toast } from './dom';
 
 const mb = (b: number) => `${Math.round(b / 1_000_000)} MB`;
@@ -50,6 +51,8 @@ async function voiceRow(v: BuiltinVoice, onChosen: (id: string) => void, refresh
     if (!chosen) actions.append(h('button', { class: 'btn primary', type: 'button', onclick: use }, 'Use'));
     const del = h('button', { class: 'btn', type: 'button', 'aria-label': `Delete ${v.name}` }, 'Delete');
     del.onclick = async () => {
+      const ok = await confirmDialog(`Delete ${v.name}?`, 'The voice files are removed from this tablet. Getting them back means downloading them again (the natural voices share one large model of about 345 MB).', 'Delete', true);
+      if (!ok) return;
       await removeVoice(v.id);
       if (chosen) updateSettings({ builtinVoice: null });
       toast(`${v.name} removed from this tablet.`);

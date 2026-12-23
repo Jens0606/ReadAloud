@@ -479,7 +479,8 @@ public final class PrepCore {
             n.voice = voice;
             n.total = total;
             n.fingerprint = clean(fingerprint);
-            n.paused = j != null && j.voice.equals(voice) ? j.paused && paused : paused;
+            // A book that was being prepared in full stays so when the voice or text changes.
+            n.paused = j != null ? j.paused && paused : paused;
             jobs.remove(doc);
             jobs.put(doc, n);
             j = n;

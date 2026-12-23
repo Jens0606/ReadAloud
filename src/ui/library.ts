@@ -57,9 +57,16 @@ async function renderPrep(el: HTMLElement, docId: string, st?: PrepStatus) {
   let text = '';
   let action: HTMLElement | null = null;
   switch (s.state) {
-    case 'done':
-      text = `🔊 Audio ready${voice ? ` (${voice})` : ''}: plays instantly`;
+    case 'done': {
+      const chosen = settings().builtinVoice;
+      if (chosen && s.voiceId && chosen !== s.voiceId) {
+        // Prepared in another voice than the one now chosen.
+        const now = (await findVoice(chosen))?.name ?? 'the chosen voice';
+        text = `🔊 Audio ready in ${voice ?? 'another voice'} · not yet in ${now}`;
+        action = btn(`Prepare in ${now}`, () => preparer.start(docId));
+      } else text = `🔊 Audio ready${voice ? ` (${voice})` : ''}: plays instantly`;
       break;
+    }
     case 'running':
       text = `Preparing audio${voice ? ` (${voice})` : ''}: ${pct}%${s.eta ? ` · ${formatEta(s.eta)}` : ''}`;
       action = btn('Pause', () => preparer.pause(docId));
@@ -540,7 +547,12 @@ export async function renderLibrary(root: HTMLElement) {
 
   function problemOf(err: unknown): string {
     if (err instanceof SourceError) return err.message;
-    if (err instanceof Error && /password/i.test(err.message)) return 'It is password-protected.';
+    const name = err instanceof Error ? err.name : '';
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/password/i.test(msg)) return 'It is password-protected.';
+    if (name === 'QuotaExceededError' || /quota|no space|ENOSPC/i.test(msg)) return 'The tablet’s storage is full. Free some space and try again.';
+    if (name === 'RangeError' || /allocation|out of memory|Array buffer/i.test(msg)) return 'It is too large for this tablet to open in one go.';
+    if (/InvalidPDF|Invalid PDF|damaged|corrupt/i.test(msg)) return 'The file is damaged or is not really a PDF.';
     return 'It could not be read.';
   }
 
@@ -646,6 +658,8 @@ export async function renderLibrary(root: HTMLElement) {
       return;
     }
     const refused: Done[] = files.flatMap((f, i) => (kinds[i] === 'old' || kinds[i] === 'unknown' ? [{ name: f.name, problem: whyNot(kinds[i], f.name) }] : []));
+    // A backup chosen together with documents is not restored by accident.
+    if (backup) refused.push({ name: backup.name, problem: 'This is a ReadAloud backup. Add it on its own to restore it.' });
     const jobs: Job[] = docs.map((f) => ({ name: f.name, run: (ui) => importFile(f, ui.onProgress, ui.onOcrNeeded) }));
     if (pictures.length) jobs.push({ name: scanName(), run: (ui) => importPictures(pictures, scanName(), ui.onProgress, ui.onOcrNeeded) });
     await runJobs(jobs, refused, open);

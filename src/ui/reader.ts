@@ -72,7 +72,8 @@ export async function renderReader(root: HTMLElement, id: string): Promise<Dispo
   if ((text.geom ?? 0) < GEOMETRY_VERSION) {
     const msg = h('p', {}, 'Getting this document ready for page view (one time)…');
     const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
-    root.replaceChildren(h('main', { class: 'empty' }, icon('book'), h('h2', {}, meta.title), msg, h('div', { class: 'progress big', style: 'max-width:420px;margin:16px auto' }, bar)));
+    const back = h('button', { class: 'btn', type: 'button', style: 'margin-top:16px', onclick: () => { location.hash = ''; } }, 'Back to library');
+    root.replaceChildren(h('main', { class: 'empty' }, icon('book'), h('h2', {}, meta.title), msg, h('div', { class: 'progress big', style: 'max-width:420px;margin:16px auto' }, bar), back));
     try {
       await reextract(id, (p) => {
         msg.textContent = p.message;
@@ -82,7 +83,7 @@ export async function renderReader(root: HTMLElement, id: string): Promise<Dispo
     } catch (e) {
       console.warn('[reader] could not add page positions', e);
     }
-    if (!meta || !text) return () => {};
+    if (!meta || !text || !location.hash.includes(id)) return () => {};
   }
   const model = buildModel(text);
   return new ReaderView(root, meta, text, model).dispose;

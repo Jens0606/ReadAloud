@@ -4,20 +4,24 @@
 import { isApp } from '../platform';
 import { settings, updateSettings } from '../settings';
 import { Prep } from '../tts/native-plugin';
+import { nativePrep } from '../tts/native-prep';
 import { h } from './dom';
 
 export function speedBanner(): HTMLElement {
   const el = h('div', { class: 'update-banner', hidden: true, role: 'status' });
   if (!isApp) return el;
   const check = async () => {
-    if (settings().bgNoticeDismissed) { el.hidden = true; return; }
+    if (Date.now() - settings().bgNoticeDismissedAt < 7 * 24 * 3600 * 1000) { el.hidden = true; return; }
+    // Only worth saying while something is actually being prepared.
+    const busy = [...nativePrep.statuses.values()].some((s) => s.state === 'running' || s.state === 'queued' || s.state === 'tokens');
+    if (!busy) { el.hidden = true; return; }
     try {
       const d = await Prep.device();
       if (d.unrestricted !== false) { el.hidden = true; return; }
       const fix = h('button', { class: 'btn primary small', type: 'button' }, 'Fix this');
       fix.onclick = () => { Prep.requestUnrestricted().catch(() => {}); };
       const later = h('button', { class: 'btn small', type: 'button' }, 'Not now');
-      later.onclick = () => { updateSettings({ bgNoticeDismissed: true }); el.hidden = true; };
+      later.onclick = () => { updateSettings({ bgNoticeDismissedAt: Date.now() }); el.hidden = true; };
       el.replaceChildren(
         h('div', { class: 'update-text' },
           h('strong', {}, 'Audio preparation is being slowed down.'),

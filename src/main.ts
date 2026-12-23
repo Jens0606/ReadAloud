@@ -12,7 +12,9 @@ import { renderReader, type Dispose } from './ui/reader';
 const root = document.getElementById('app')!;
 let dispose: Dispose | null = null;
 
+let routeNo = 0;
 async function route() {
+  const mine = ++routeNo;
   dispose?.();
   dispose = null;
   // What another app hands over waits until the library is on screen (it does the adding).
@@ -21,8 +23,12 @@ async function route() {
   document.querySelectorAll('dialog').forEach((d) => d.close());
   const m = location.hash.match(/^#\/read\/([\w-]+)/);
   window.scrollTo(0, 0);
-  if (m) dispose = await renderReader(root, m[1]);
-  else await renderLibrary(root);
+  if (m) {
+    const d = await renderReader(root, m[1]);
+    // The user went elsewhere while the document was being got ready: that screen must not come back.
+    if (mine !== routeNo) d();
+    else dispose = d;
+  } else await renderLibrary(root);
 }
 
 // The background colour and reading font. A copy is kept where it can be read
