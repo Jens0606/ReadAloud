@@ -114,12 +114,20 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
         }
     }
 
+    /** Chooses the smaller, quicker copy of the voice model (true) or the full one. */
+    @PluginMethod
+    public void setModel(PluginCall call) {
+        prep.setFastModel(Boolean.TRUE.equals(call.getBoolean("fast", false)));
+        call.resolve();
+    }
+
     @PluginMethod
     public void voiceReady(PluginCall call) {
         String voice = call.getString("voice", "");
         JSObject o = new JSObject();
         o.put("model", prep.engine.modelReady());
         o.put("voice", prep.engine.voiceReady(voice));
+        o.put("fast", prep.fastModel());
         call.resolve(o);
     }
 

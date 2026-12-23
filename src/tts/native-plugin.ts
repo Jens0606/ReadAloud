@@ -36,7 +36,9 @@ export interface PrepPlugin {
   device(): Promise<{ cores: number; thermal: number; charging: boolean; battery: number; sdk: number; powerSave?: boolean; unrestricted?: boolean }>;
   /** Shows the system's question: may ReadAloud run freely in the background? */
   requestUnrestricted(): Promise<void>;
-  voiceReady(o: { voice: string }): Promise<{ model: boolean; voice: boolean }>;
+  voiceReady(o: { voice: string }): Promise<{ model: boolean; voice: boolean; fast?: boolean }>;
+  /** The smaller, quicker copy of the voice model (true) or the full one. */
+  setModel(o: { fast: boolean }): Promise<void>;
   downloadVoice(o: { modelUrl: string; voiceUrl: string; voice: string }): Promise<void>;
   deleteVoiceFiles(o: { voice?: string; model?: boolean }): Promise<void>;
   requestNotifications(): Promise<void>;

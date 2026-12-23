@@ -85,6 +85,8 @@ export interface Settings {
   libSort: LibSort;
   /** How hard the tablet works when preparing audio in the background. */
   effort: Effort;
+  /** App: which copy of the natural voice model prepares audio. 'fast' is smaller and quicker, 'quality' sounds a little better. */
+  voiceModel: VoiceModel;
   /** Only prepare audio while the tablet is charging. */
   prepOnlyCharging: boolean;
   /** How loud the reading voice is (0–1), separate from the background sound. */
@@ -100,6 +102,7 @@ export interface Settings {
 }
 
 export type Effort = 'gentle' | 'balanced' | 'fast';
+export type VoiceModel = 'quality' | 'fast';
 /** opened = last opened first; added = newest first; title = A to Z; progress = least read first. */
 export type LibSort = 'opened' | 'added' | 'title' | 'progress';
 
@@ -161,6 +164,7 @@ const DEFAULTS: Settings = {
   folders: [],
   libSort: 'opened',
   effort: 'balanced',
+  voiceModel: 'quality',
   prepOnlyCharging: false,
   voiceVolume: 1,
   musicAlpha: true,

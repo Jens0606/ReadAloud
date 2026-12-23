@@ -13,6 +13,11 @@ const KOKORO_GPU_MODELS = [
   'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model.onnx',
   'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx',
 ];
+// Smaller, quicker copy of the same model (8-bit weights) for the Android app's "Faster" voice engine setting.
+const KOKORO_Q8_MODELS = [
+  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/main/onnx/model_quantized.onnx',
+  'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
+];
 const KOKORO_VOICES_URL = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices';
 export const KOKORO_VOICES = [
   { style: 'af_heart', name: 'Heart', accent: 'American', gender: 'female', recommended: true },
@@ -49,6 +54,16 @@ for (const url of KOKORO_GPU_MODELS) {
     break;
   } catch (e) {
     console.warn('kokoro gpu model skipped', e.message);
+  }
+}
+const q8Path = join(out, 'kokoro', 'model-q8.onnx');
+for (const url of KOKORO_Q8_MODELS) {
+  try {
+    await download(url, q8Path);
+    console.log('kokoro q8 model ok', url);
+    break;
+  } catch (e) {
+    console.warn('kokoro q8 model skipped', e.message);
   }
 }
 if (existsSync(gpuPath)) {

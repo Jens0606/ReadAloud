@@ -1,7 +1,8 @@
 // Settings for preparing audio in the background (shown in the reader's
 // settings and from the library).
 import { isApp } from '../platform';
-import { settings, updateSettings, type Effort } from '../settings';
+import { settings, updateSettings, type Effort, type VoiceModel } from '../settings';
+import { engine, KOKORO_BYTES, KOKORO_Q8_BYTES } from '../tts/builtin';
 import { Prep } from '../tts/native-plugin';
 import { preparer } from '../tts/preparer';
 import { h } from './dom';
@@ -24,7 +25,7 @@ export function prepSettingsSection(): HTMLElement {
     };
     section.append(h('label', { class: 'radio-row' }, input, h('span', {}, h('strong', {}, e.title), h('small', {}, e.desc))));
   }
-  if (isApp) section.append(backgroundBox());
+  if (isApp) section.append(modelBox(), backgroundBox());
   const charging = h('input', { type: 'checkbox', class: 'switch', checked: settings().prepOnlyCharging });
   charging.onchange = () => {
     updateSettings({ prepOnlyCharging: charging.checked });
@@ -40,6 +41,49 @@ export function prepSettingsSection(): HTMLElement {
       : 'Audio is saved sentence by sentence as it is made, so it carries on where it stopped. On the website it only runs while this page is open; the Android app can also prepare with the screen off.'),
   );
   return section;
+}
+
+const MODELS: { id: VoiceModel; title: string; desc: string }[] = [
+  { id: 'quality', title: 'Best sound', desc: `The full voice model (${Math.round(KOKORO_BYTES / 1e6)} MB). Sounds a little more natural.` },
+  { id: 'fast', title: 'Faster', desc: `A smaller copy of the same voices (${Math.round(KOKORO_Q8_BYTES / 1e6)} MB). Prepares audio quicker on most tablets; the voices may sound very slightly less smooth. Audio already prepared is kept.` },
+];
+
+/** App: which copy of the voice model prepares audio. Switching downloads the other copy once. */
+function modelBox(): HTMLElement {
+  const box = h('div', { class: 'model-box' }, h('h4', {}, 'Voice engine'));
+  const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
+  const progress = h('div', { class: 'progress', hidden: true }, bar);
+  const note = h('p', { class: 'hint', hidden: true });
+  const inputs: HTMLInputElement[] = [];
+  for (const m of MODELS) {
+    const input = h('input', { type: 'radio', name: 'voiceModel', value: m.id, checked: settings().voiceModel === m.id });
+    inputs.push(input);
+    input.onchange = async () => {
+      if (!input.checked) return;
+      updateSettings({ voiceModel: m.id });
+      try {
+        await Prep.setModel({ fast: m.id === 'fast' });
+        const voice = settings().builtinVoice;
+        if (!voice) return;
+        for (const i of inputs) i.disabled = true;
+        note.hidden = false;
+        note.textContent = 'Downloading this voice engine…';
+        progress.hidden = false;
+        await engine.redownload(voice, (l, t) => { bar.style.width = `${t > 0 ? Math.round((l / t) * 100) : 0}%`; });
+        note.textContent = `✓ Ready. Audio is now prepared with the ${m.title.toLowerCase()} engine.`;
+        preparer.applyEffort();
+      } catch (e) {
+        note.hidden = false;
+        note.textContent = `The download did not finish: ${e instanceof Error ? e.message : String(e)}. Check the internet connection and try again.`;
+      } finally {
+        progress.hidden = true;
+        for (const i of inputs) i.disabled = false;
+      }
+    };
+    box.append(h('label', { class: 'radio-row' }, input, h('span', {}, h('strong', {}, m.title), h('small', {}, m.desc))));
+  }
+  box.append(progress, note);
+  return box;
 }
 
 export function versionLine(): HTMLElement {

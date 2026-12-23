@@ -22,8 +22,10 @@ public final class KokoroEngine implements PrepCore.Synth {
     public static final int SAMPLE_RATE = 24000;
     private static final int STYLE_DIM = 256;
 
-    private final File modelFile;
+    private File modelFile;
     private final File voicesDir;
+    private int lastThreads;
+    private boolean lastSpin;
     private final Map<String, float[]> voices = new HashMap<>();
     private OrtEnvironment env;
     private OrtSession session;
@@ -35,15 +37,22 @@ public final class KokoroEngine implements PrepCore.Synth {
         this.voicesDir = voicesDir;
     }
 
-    public File modelFile() {
+    public synchronized File modelFile() {
         return modelFile;
+    }
+
+    /** Switches to another copy of the model (loaded again, with the same settings, when next needed). */
+    public synchronized void setModelFile(File f) {
+        if (f.equals(modelFile)) return;
+        modelFile = f;
+        close();
     }
 
     public File voiceFile(String voice) {
         return new File(voicesDir, voice.replaceAll("[^A-Za-z0-9_.-]", "_") + ".bin");
     }
 
-    public boolean modelReady() {
+    public synchronized boolean modelReady() {
         return modelFile.isFile() && modelFile.length() > 50_000_000L;
     }
 
@@ -60,6 +69,8 @@ public final class KokoroEngine implements PrepCore.Synth {
     @Override
     public synchronized void load(int threads, boolean spin) throws Exception {
         close();
+        lastThreads = threads;
+        lastSpin = spin;
         if (!modelReady()) throw new PrepCore.VoiceMissingException("The voice has not been downloaded yet");
         env = OrtEnvironment.getEnvironment();
         try (OrtSession.SessionOptions opts = new OrtSession.SessionOptions()) {
@@ -90,6 +101,7 @@ public final class KokoroEngine implements PrepCore.Synth {
 
     @Override
     public synchronized PrepCore.Audio synth(long[] ids, String voice) throws Exception {
+        if (session == null && lastThreads > 0) load(lastThreads, lastSpin); // the model file was switched
         if (session == null) throw new IllegalStateException("Voice not loaded");
         float[] all = voice(voice);
         // The voice file holds one style per input length.

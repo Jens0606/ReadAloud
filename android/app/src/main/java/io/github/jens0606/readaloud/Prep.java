@@ -27,6 +27,9 @@ final class Prep implements PrepCore.Listener, PrepCore.Device {
 
     final Context app;
     final KokoroEngine engine;
+    private final KokoroEngine second;
+    private final File fullModel;
+    private final File fastModel;
     final PrepCore core;
     private final CopyOnWriteArrayList<PrepCore.Listener> listeners = new CopyOnWriteArrayList<>();
     private final PowerManager power;
@@ -40,13 +43,29 @@ final class Prep implements PrepCore.Listener, PrepCore.Device {
         this.app = app;
         power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
         File files = app.getFilesDir();
-        File model = new File(new File(files, "kokoro"), "model.onnx");
+        fullModel = new File(new File(files, "kokoro"), "model.onnx");
+        fastModel = new File(new File(files, "kokoro"), "model-q8.onnx");
+        File model = app.getSharedPreferences("prep", Context.MODE_PRIVATE).getBoolean("fastModel", false) ? fastModel : fullModel;
         File voices = new File(new File(files, "kokoro"), "voices");
         engine = new KokoroEngine(model, voices);
         // A second engine on the same files: with the fast effort two sentences are made at once,
         // which uses the tablet's cores far better than one sentence on many threads.
-        core = new PrepCore(files, new PrepCore.Synth[] {engine, new KokoroEngine(model, voices)}, new OpusEncoder(), this, this);
+        second = new KokoroEngine(model, voices);
+        core = new PrepCore(files, new PrepCore.Synth[] {engine, second}, new OpusEncoder(), this, this);
         core.start();
+    }
+
+    /** Which copy of the voice model to use: the smaller, quicker one or the full one. Remembered across restarts. */
+    void setFastModel(boolean fast) {
+        app.getSharedPreferences("prep", Context.MODE_PRIVATE).edit().putBoolean("fastModel", fast).apply();
+        File f = fast ? fastModel : fullModel;
+        engine.setModelFile(f);
+        second.setModelFile(f);
+        core.poke();
+    }
+
+    boolean fastModel() {
+        return engine.modelFile().equals(fastModel);
     }
 
     void addListener(PrepCore.Listener l) {

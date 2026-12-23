@@ -122,6 +122,44 @@ public class NativeEngineTest {
         assertFalse(c.file.exists());
     }
 
+    /** The smaller "faster" copy of the model speaks too, and this says how its speed compares. */
+    @Test
+    public void g_fasterModelSpeaksToo() throws Exception {
+        File q8 = new File(engine().modelFile().getParentFile(), "model-q8.onnx");
+        if (!q8.isFile() || q8.length() < 50_000_000L) {
+            try {
+                Downloader.fetch(SITE + "model-q8.onnx", q8, null);
+            } catch (Exception e) {
+                System.out.println("READALOUD q8: not on the site yet (" + e.getMessage() + "), skipped");
+                org.junit.Assume.assumeTrue("faster model not published yet", false);
+            }
+        }
+        File voices = engine().voiceFile("bf_emma").getParentFile();
+        KokoroEngine fast = new KokoroEngine(q8, voices);
+        KokoroEngine full = new KokoroEngine(engine().modelFile(), voices);
+        fast.load(2);
+        full.load(2);
+        fast.synth(HELLO, "bf_emma"); // warm up both
+        full.synth(HELLO, "bf_emma");
+        long t0 = System.currentTimeMillis();
+        PrepCore.Audio a = null;
+        for (int k = 0; k < 3; k++) a = fast.synth(HELLO, "bf_emma");
+        long fastMs = (System.currentTimeMillis() - t0) / 3;
+        t0 = System.currentTimeMillis();
+        PrepCore.Audio b = null;
+        for (int k = 0; k < 3; k++) b = full.synth(HELLO, "bf_emma");
+        long fullMs = (System.currentTimeMillis() - t0) / 3;
+        double seconds = a.pcm.length / (double) a.sampleRate;
+        float peak = 0;
+        for (float v : a.pcm) peak = Math.max(peak, Math.abs(v));
+        System.out.println("READALOUD q8: " + seconds + " s of audio in " + fastMs + " ms (full model: " + fullMs + " ms), peak " + peak + ", durations=" + (a.durations.isEmpty() ? "none" : "yes") + ", " + q8.length() + " bytes");
+        assertTrue("about a second of speech, got " + seconds, seconds > 0.5 && seconds < 4);
+        assertTrue("not silent", peak > 0.05f);
+        assertTrue("about as long as the full model's audio", Math.abs(a.pcm.length - b.pcm.length) < a.sampleRate);
+        fast.close();
+        full.close();
+    }
+
     private static void shell(String cmd) throws Exception {
         android.os.ParcelFileDescriptor pfd = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand(cmd);
         try (java.io.InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)) {

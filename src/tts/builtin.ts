@@ -30,6 +30,11 @@ export const KOKORO_BYTES = 345_000_000;
 /** Older compressed model; only deleted for tablets that downloaded it. */
 const kokoroCpuUrl = () => voicesBase() + 'kokoro/model.onnx';
 const kokoroGpuUrl = () => voicesBase() + 'kokoro/model-fp32.onnx';
+/** Smaller, quicker copy of the model for the app's "Faster" voice engine setting. */
+const kokoroQ8Url = () => voicesBase() + 'kokoro/model-q8.onnx';
+export const KOKORO_Q8_BYTES = 95_000_000;
+/** The model copy the app's native engine should have, as set in Settings. */
+const nativeModelUrl = () => (settings().voiceModel === 'fast' ? kokoroQ8Url() : kokoroGpuUrl());
 
 let gpu: Promise<boolean> | null = null;
 /** True if this device can run the natural voices on its graphics chip. */
@@ -50,6 +55,7 @@ export function hasWebGPU(): Promise<boolean> {
 }
 export type Backend = 'webgpu' | 'wasm';
 import { isApp } from '../platform';
+import { settings } from '../settings';
 import { Prep } from './native-plugin';
 
 /** In the Android app the natural (Kokoro) voices run natively, not in the web layer. */
@@ -302,6 +308,12 @@ class VoiceEngine {
     };
   }
 
+  /** App: the voice model copy was switched in Settings; makes sure the chosen copy is downloaded. */
+  redownload(voiceId: string, onProgress?: (loaded: number, total: number, part: string) => void): Promise<void> {
+    if (this.loadedVoice === voiceId) this.loadedVoice = null;
+    return this.load(voiceId, onProgress);
+  }
+
   /** Downloads (first time) and prepares a voice, picking the fastest way to run it. */
   async load(voiceId: string, onProgress?: (loaded: number, total: number, part: string) => void): Promise<void> {
     if (this.loadedVoice === voiceId) return;
@@ -379,7 +391,7 @@ class VoiceEngine {
         if (p.part === 'model' || ready.model) this.progressCb?.(p.loaded, p.total > 0 ? p.total : p.loaded, p.part);
       });
       try {
-        await Prep.downloadVoice({ modelUrl: kokoroGpuUrl(), voiceUrl: kokoroVoiceUrl(v), voice });
+        await Prep.downloadVoice({ modelUrl: nativeModelUrl(), voiceUrl: kokoroVoiceUrl(v), voice });
       } finally {
         sub.remove();
       }

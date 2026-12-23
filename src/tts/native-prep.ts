@@ -69,6 +69,7 @@ class NativePrep extends EventTarget {
   }
 
   applyEffort() {
+    Prep.setModel({ fast: settings().voiceModel === 'fast' }).catch(() => {});
     return Prep.setEffort({ effort: settings().effort, onlyCharging: settings().prepOnlyCharging }).catch(() => {});
   }
 

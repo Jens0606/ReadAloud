@@ -30,6 +30,8 @@ jobs:
         with:
           path: public/voices
           key: voices-${{ hashFiles('scripts/fetch-voices.mjs') }}
+          # A changed script still starts from the files already fetched: only what is missing is downloaded.
+          restore-keys: voices-
       - name: Download built-in voices
         run: npm run fetch-voices
       - run: npm run build

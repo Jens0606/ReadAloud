@@ -859,3 +859,8 @@ body:has(.immersive) #toasts { bottom: 84px; }
 .vol-label svg { width: 20px; height: 20px; }
 .sound-play { width: 100%; justify-content: center; }
 .sound-state:empty { display: none; }
+
+/* voice engine choice in the preparation settings */
+.model-box { margin: 14px 0 6px; }
+.model-box h4 { margin: 0 0 6px; font-size: 1rem; }
+.model-box .progress { margin-top: 8px; }
