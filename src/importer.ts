@@ -100,13 +100,14 @@ export async function importPdf(
   onProgress: (p: ExtractProgress) => void,
   onOcrNeeded: (pages: number) => void,
   title?: string,
+  signal?: AbortSignal,
 ): Promise<ImportOutcome> {
   const data = await file.arrayBuffer();
   const id = await sha256(data);
   const existing = await getDoc(id);
   if (existing) return { kind: 'duplicate', meta: existing };
 
-  const res = await extractPdf(data, onProgress, onOcrNeeded);
+  const res = await extractPdf(data, onProgress, onOcrNeeded, undefined, signal);
   const charCount = res.pages.reduce((n, p) => n + p.paragraphs.reduce((m, s) => m + s.length, 0), 0);
   const meta: DocMeta = {
     id,
@@ -240,11 +241,12 @@ export async function importPictures(
   title: string,
   onProgress: (p: ExtractProgress) => void,
   onOcrNeeded: (pages: number) => void,
+  signal?: AbortSignal,
 ): Promise<ImportOutcome> {
   const pdf = await picturesToPdf(pictures, title, (done, total) =>
     onProgress({ phase: 'text', page: Math.min(done + 1, total), total, message: `Preparing picture ${Math.min(done + 1, total)} of ${total}…` }));
   const file = new File([pdf as BlobPart], `${safeFileName(title)}.pdf`, { type: MIME.pdf });
-  return importPdf(file, onProgress, onOcrNeeded, title);
+  return importPdf(file, onProgress, onOcrNeeded, title, signal);
 }
 
 /** One file of any kind ReadAloud reads (pictures and backups are handled by the caller). */
@@ -252,11 +254,12 @@ export async function importFile(
   file: File,
   onProgress: (p: ExtractProgress) => void,
   onOcrNeeded: (pages: number) => void,
+  signal?: AbortSignal,
 ): Promise<ImportOutcome> {
   let kind = kindOfFile(file);
   if (kind === 'unknown') kind = await sniffKind(file);
   switch (kind) {
-    case 'pdf': return importPdf(file, onProgress, onOcrNeeded);
+    case 'pdf': return importPdf(file, onProgress, onOcrNeeded, undefined, signal);
     case 'docx': return importDocx(file);
     case 'epub': return importEpub(file);
     case 'text': return importTextFile(file);
@@ -264,7 +267,7 @@ export async function importFile(
       const bytes = new Uint8Array(await file.arrayBuffer());
       return importHtml(decodeText(bytes, charsetOf(null, bytes)), undefined, titleFromFileName(file.name));
     }
-    case 'picture': return importPictures([file], titleFromFileName(file.name), onProgress, onOcrNeeded);
+    case 'picture': return importPictures([file], titleFromFileName(file.name), onProgress, onOcrNeeded, signal);
     default: throw new SourceError(whyNot(kind, file.name));
   }
 }
@@ -294,6 +297,7 @@ export async function reextract(
   onOcrNeeded: (pages: number) => void,
   /** true: scanned pages are recognised again (the "Read the text again" menu); otherwise earlier results are reused. */
   redoOcr = false,
+  signal?: AbortSignal,
 ): Promise<DocMeta> {
   const [meta, file] = await Promise.all([getDoc(id), getFile(id)]);
   const before = await getText(id).catch(() => undefined);
@@ -304,7 +308,7 @@ export async function reextract(
   if (source === 'pdf') {
     const reuse = new Map<number, import('./types').PageText>();
     if (!redoOcr && before) for (const pg of before.pages) if (pg.ocr) reuse.set(pg.page, pg);
-    const res = await extractPdf(await file.blob.arrayBuffer(), onProgress, onOcrNeeded, reuse);
+    const res = await extractPdf(await file.blob.arrayBuffer(), onProgress, onOcrNeeded, reuse, signal);
     const charCount = res.pages.reduce((n, p) => n + p.paragraphs.reduce((m, s) => m + s.length, 0), 0);
     updated = { ...meta, pageCount: res.pageCount, ocrPages: res.ocrPages, charCount, cover: res.cover ?? meta.cover };
     text = { id, pages: res.pages, geom: GEOMETRY_VERSION };

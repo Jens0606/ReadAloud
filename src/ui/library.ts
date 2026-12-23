@@ -11,6 +11,7 @@ import { maybeShowTour, showTour } from './tour';
 import { updateBanner } from './update';
 import { h, icon, relativeTime, toast } from './dom';
 import { isApp } from '../platform';
+import { KeepAwake } from '@capacitor-community/keep-awake';
 import { preparer, formatEta, type PrepStatus } from '../tts/preparer';
 import { findVoice } from '../tts/builtin';
 import { deleteAudio } from '../db';
@@ -502,8 +503,24 @@ export async function renderLibrary(root: HTMLElement) {
     const msg = h('div', { class: 'import-msg' }, title);
     const note = h('div', { class: 'import-note', hidden: true });
     const bar = h('div', { class: 'progress-fill', style: 'width:0%' });
-    status.replaceChildren(head, msg, h('div', { class: 'progress big' }, bar), note);
+    const control = new AbortController();
+    const cancel = h('button', { class: 'btn small', type: 'button', hidden: true }, 'Stop');
+    cancel.onclick = () => { cancel.disabled = true; cancel.textContent = 'Stopping…'; control.abort(); };
+    status.replaceChildren(head, msg, h('div', { class: 'progress big' }, bar), note, cancel);
+    let awake: WakeLockSentinel | null = null;
+    const stayAwake = async () => {
+      // Recognising scanned pages takes long and only runs while the screen is on.
+      if (isApp) KeepAwake.keepAwake().catch(() => {});
+      else if ('wakeLock' in navigator) awake = await navigator.wakeLock.request('screen').catch(() => null);
+    };
     return {
+      signal: control.signal,
+      /** The panel is finished with: the screen may sleep again. */
+      done: () => {
+        if (isApp) KeepAwake.allowSleep().catch(() => {});
+        awake?.release().catch(() => {});
+        awake = null;
+      },
       onProgress: (p: ExtractProgress) => {
         msg.textContent = p.message;
         const frac = (p.page - 1 + (p.phase === 'ocr' ? (p.pageProgress ?? 0) : 1)) / p.total;
@@ -511,7 +528,9 @@ export async function renderLibrary(root: HTMLElement) {
       },
       onOcrNeeded: (n: number) => {
         note.hidden = false;
-        note.textContent = `${n === 1 ? 'One page is a picture' : `${n} pages are pictures`} without text that can be selected. ReadAloud is recognising the text (OCR). This is slower — roughly 5–20 seconds per page. Please keep this screen open.`;
+        note.textContent = `${n === 1 ? 'One page is a picture' : `${n} pages are pictures`} without text that can be selected. ReadAloud is recognising the text (OCR). This is slower — roughly 5–20 seconds per page. The screen stays on while this runs; please stay on this screen.`;
+        cancel.hidden = false;
+        void stayAwake();
       },
       /** For work without steps to count (fetching a page): the bar moves to show something is happening. */
       busy: () => { bar.style.width = '100%'; bar.classList.add('busy'); },
@@ -522,7 +541,7 @@ export async function renderLibrary(root: HTMLElement) {
     addBtn.disabled = true;
     const ui = progressPanel(`Re-reading “${d.title}”…`);
     try {
-      await reextract(d.id, ui.onProgress, ui.onOcrNeeded, true);
+      await reextract(d.id, ui.onProgress, ui.onOcrNeeded, true, ui.signal);
       // Sentence numbering may have changed. In the app, audio for sentences that
       // say the same is kept; the web version starts again.
       if (!isApp) {
@@ -531,9 +550,13 @@ export async function renderLibrary(root: HTMLElement) {
       }
       toast(`Text of “${d.title}” extracted again.`);
     } catch (err) {
-      console.error(err);
-      toast(`Could not re-read “${d.title}”.`, 6000);
+      if (err instanceof DOMException && err.name === 'AbortError') toast(`Stopped. “${d.title}” keeps its earlier text.`, 5000);
+      else {
+        console.error(err);
+        toast(`Could not re-read “${d.title}”.`, 6000);
+      }
     }
+    ui.done();
     status.hidden = true;
     addBtn.disabled = false;
     refresh();
@@ -571,16 +594,21 @@ export async function renderLibrary(root: HTMLElement) {
       addBtn.disabled = true;
       for (const [i, job] of jobs.entries()) {
         const ui = progressPanel(`Opening “${job.name}”…`, jobs.length > 1 ? `Document ${i + 1} of ${jobs.length}` : '');
+        let stopped = false;
         try {
           const outcome = await job.run(ui);
           done.push({ name: job.name, outcome });
           // Prepare the audio in the background with the chosen natural voice.
           if (outcome.kind === 'added' && settings().autoPrepare && settings().builtinVoice) preparer.start(outcome.meta.id);
         } catch (err) {
-          console.error(err);
-          done.push({ name: job.name, problem: problemOf(err) });
+          stopped = err instanceof DOMException && err.name === 'AbortError';
+          if (!stopped) console.error(err);
+          done.push({ name: job.name, problem: stopped ? 'Stopped before the end, so it was not added.' : problemOf(err) });
+        } finally {
+          ui.done();
         }
         await refresh();
+        if (stopped) break;
       }
       status.hidden = true;
       addBtn.disabled = false;
@@ -660,8 +688,8 @@ export async function renderLibrary(root: HTMLElement) {
     const refused: Done[] = files.flatMap((f, i) => (kinds[i] === 'old' || kinds[i] === 'unknown' ? [{ name: f.name, problem: whyNot(kinds[i], f.name) }] : []));
     // A backup chosen together with documents is not restored by accident.
     if (backup) refused.push({ name: backup.name, problem: 'This is a ReadAloud backup. Add it on its own to restore it.' });
-    const jobs: Job[] = docs.map((f) => ({ name: f.name, run: (ui) => importFile(f, ui.onProgress, ui.onOcrNeeded) }));
-    if (pictures.length) jobs.push({ name: scanName(), run: (ui) => importPictures(pictures, scanName(), ui.onProgress, ui.onOcrNeeded) });
+    const jobs: Job[] = docs.map((f) => ({ name: f.name, run: (ui) => importFile(f, ui.onProgress, ui.onOcrNeeded, ui.signal) }));
+    if (pictures.length) jobs.push({ name: scanName(), run: (ui) => importPictures(pictures, scanName(), ui.onProgress, ui.onOcrNeeded, ui.signal) });
     await runJobs(jobs, refused, open);
   }
 
@@ -689,7 +717,7 @@ export async function renderLibrary(root: HTMLElement) {
   async function addScan(pictures: File[] = [], open = true) {
     const got = await scanDialog(pictures);
     if (!got) return;
-    await runJobs([{ name: got.title, run: (ui) => importPictures(got.pictures, got.title, ui.onProgress, ui.onOcrNeeded) }], [], open);
+    await runJobs([{ name: got.title, run: (ui) => importPictures(got.pictures, got.title, ui.onProgress, ui.onOcrNeeded, ui.signal) }], [], open);
   }
 
   /** Something another app handed over with "Open with ReadAloud" or "Share", or that was dropped onto the app. */

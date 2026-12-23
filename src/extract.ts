@@ -145,6 +145,8 @@ export async function extractPdf(
   onOcrNeeded?: (pages: number) => void,
   /** Scanned pages that were already recognised: used as they are, so reading the file again does not scan them again. */
   reuseOcr?: Map<number, PageText>,
+  /** Lets the user stop a long recognition; the import then fails with an AbortError. */
+  signal?: AbortSignal,
 ): Promise<ExtractResult> {
   const pdf = await openPdf(data);
   try {
@@ -202,18 +204,34 @@ export async function extractPdf(
     if (needOcr.length > 0) {
       onOcrNeeded?.(needOcr.length);
       const { ocrCanvas } = await import('./ocr');
+      const began = Date.now();
       for (let k = 0; k < needOcr.length; k++) {
+        if (signal?.aborted) throw new DOMException('Recognition stopped', 'AbortError');
         const n = needOcr[k];
-        const label = `Recognising scanned page ${k + 1} of ${needOcr.length} (page ${n})`;
+        // After a few pages the pace is known well enough to say how long is left.
+        const perPage = k >= 2 ? (Date.now() - began) / k : 0;
+        const left = perPage > 0 ? Math.round((perPage * (needOcr.length - k)) / 60000) : 0;
+        const label = `Recognising scanned page ${k + 1} of ${needOcr.length} (page ${n})${left >= 1 ? ` · about ${left} min left` : ''}`;
         onProgress({ phase: 'ocr', page: k + 1, total: needOcr.length, pageProgress: 0, message: label });
-        const page = await pdf.getPage(n);
-        const { canvas, scale } = await renderForOcr(page);
-        page.cleanup();
-        const ocr = await ocrCanvas(canvas, (pp) =>
-          onProgress({ phase: 'ocr', page: k + 1, total: needOcr.length, pageProgress: pp, message: label }),
-        );
-        canvas.width = canvas.height = 0;
         const base = { page: n, ocr: true, w: sizes[n - 1].w, h: sizes[n - 1].h };
+        let ocr: Awaited<ReturnType<typeof ocrCanvas>>;
+        let scale = 1;
+        try {
+          const page = await pdf.getPage(n);
+          const r = await renderForOcr(page);
+          scale = r.scale;
+          page.cleanup();
+          ocr = await ocrCanvas(r.canvas, (pp) =>
+            onProgress({ phase: 'ocr', page: k + 1, total: needOcr.length, pageProgress: pp, message: label }),
+          );
+          r.canvas.width = r.canvas.height = 0;
+        } catch (e) {
+          if (e instanceof DOMException && e.name === 'AbortError') throw e;
+          // One page that cannot be recognised must not lose the whole book: it stays empty.
+          console.warn('[extract] could not recognise page', n, e);
+          pages[n - 1] = { ...base, paragraphs: [] };
+          continue;
+        }
         if (ocr.lines.length) {
           const paras = ocrLinesToParagraphsWithRuns(ocr.lines);
           pages[n - 1] = {
