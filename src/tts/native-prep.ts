@@ -3,7 +3,7 @@
 // the text to speak, as phoneme ids, and relays its progress.
 import { Capacitor } from '@capacitor/core';
 import { getDoc, getText, preparedSet } from '../db';
-import { onSettings, settings, speechRules } from '../settings';
+import { onSettings, settings, speechRules, updateSettings } from '../settings';
 import { classify, Spoken } from '../spoken';
 import { buildModel, textFingerprint, type TextModel } from '../textmodel';
 import type { DocMeta, DocText } from '../types';
@@ -69,7 +69,10 @@ class NativePrep extends EventTarget {
   }
 
   applyEffort() {
-    Prep.setModel({ fast: settings().voiceModel === 'fast' }).catch(() => {});
+    // The smaller 8-bit model turned out slower than the full one on the processor (measured on the test
+    // machine, as in browsers), so the full model is always used; a 'fast' choice from 1.0.26 is undone.
+    if (settings().voiceModel === 'fast') updateSettings({ voiceModel: 'quality' });
+    Prep.setModel({ fast: false }).catch(() => {});
     return Prep.setEffort({ effort: settings().effort, onlyCharging: settings().prepOnlyCharging }).catch(() => {});
   }
 

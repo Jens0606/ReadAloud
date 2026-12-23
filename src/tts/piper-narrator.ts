@@ -267,6 +267,8 @@ export class PiperNarrator implements NarratorLike {
     } catch (e) {
       if (token !== this.token) return;
       if ((e as Error).name === 'NotSupportedError') return this.advance(token);
+      // Paused (a button, the screen going off) in the instant the clip was starting: not a problem to show.
+      if ((e as Error).name === 'AbortError') return;
       this.playing = false;
       this.stopHeartbeat();
       this.ev.onState(false);

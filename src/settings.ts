@@ -86,7 +86,7 @@ export interface Settings {
   libSort: LibSort;
   /** How hard the tablet works when preparing audio in the background. */
   effort: Effort;
-  /** App: which copy of the natural voice model prepares audio. 'fast' is smaller and quicker, 'quality' sounds a little better. */
+  /** App: which copy of the natural voice model prepares audio. Only 'quality' is offered: the smaller 8-bit copy measured slower. */
   voiceModel: VoiceModel;
   /** Only prepare audio while the tablet is charging. */
   prepOnlyCharging: boolean;
