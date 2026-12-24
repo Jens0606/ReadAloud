@@ -248,9 +248,14 @@ function countIn(set: Set<number>, idx: number[]): number {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function runningDetail(s: NativeStatus): string {
+export function runningDetail(s: NativeStatus): string {
   const parts: string[] = [];
-  if (s.rtf > 0) parts.push(`speed ${(1 / s.rtf).toFixed(1)}× (an hour of audio takes ${Math.round(s.rtf * 60)} min per voice engine)`);
+  // What the user can do something about comes first.
+  if (s.powerSave) parts.push('⚠ Power saving is on, which slows preparing. Turn it off in the tablet’s Settings → Battery');
+  if (s.charging === false) parts.push('plug in the charger to keep going (preparing stops when the battery is low)');
+  // The speed of all engines together: that is what the user waits for.
+  const engines = Math.max(1, s.engines ?? 1);
+  if (s.rtf > 0) parts.push(`speed ${(engines / s.rtf).toFixed(1)}× (an hour of audio takes about ${Math.round((s.rtf * 60) / engines)} min)`);
   if (s.threads > 0) parts.push(`${s.threads} processor thread${s.threads === 1 ? '' : 's'}`);
   if (s.busy !== undefined && s.busy >= 0) parts.push(`working ${s.busy}% of the time`);
   if (s.effort) parts.push(`${s.effort[0].toUpperCase()}${s.effort.slice(1)} setting`);

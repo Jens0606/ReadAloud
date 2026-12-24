@@ -83,6 +83,11 @@ final class Prep implements PrepCore.Listener, PrepCore.Device {
         return Math.max(1, Runtime.getRuntime().availableProcessors());
     }
 
+    /** The tablet's own power saving is on: it holds the processor back. */
+    boolean powerSave() {
+        return power != null && power.isPowerSaveMode();
+    }
+
     @Override
     public int thermal() {
         try {

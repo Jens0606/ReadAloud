@@ -39,7 +39,7 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
 
     // ----- events to the web layer -----
 
-    private static JSObject json(PrepCore.Status s) {
+    private JSObject json(PrepCore.Status s) {
         JSObject o = new JSObject();
         o.put("doc", s.doc);
         o.put("voice", s.voice);
@@ -54,6 +54,9 @@ public class PrepPlugin extends Plugin implements PrepCore.Listener {
         o.put("thermal", s.thermal);
         o.put("effort", s.effort);
         o.put("busy", s.busy);
+        o.put("engines", s.engines);
+        o.put("powerSave", prep.powerSave());
+        o.put("charging", prep.charging());
         return o;
     }
 

@@ -303,7 +303,8 @@ body:has(.player) #toasts { bottom: var(--toast-bottom, 150px); }
 .voice-group small { color: var(--muted); font-size: 0.88rem; }
 .prep { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; margin-top: 4px; border-top: 1px dashed var(--border); }
 .prep-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-.prep-text { font-size: 0.85rem; color: var(--muted); }
+.prep-row .btn { flex: none; white-space: nowrap; }
+.prep-text { font-size: 0.85rem; color: var(--muted); min-width: 0; }
 .prep-detail { font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
 .progress.thin { height: 5px; }
 .btn.small { min-height: 44px; padding: 0 14px; font-size: 0.9rem; }

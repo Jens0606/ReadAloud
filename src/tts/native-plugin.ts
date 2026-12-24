@@ -19,6 +19,11 @@ export interface NativeStatus {
   effort?: string;
   /** percent of the last minute the voice engine was busy (-1: not known) */
   busy?: number;
+  /** voice engines working side by side now */
+  engines?: number;
+  /** the tablet's power saving is on, which holds the processor back */
+  powerSave?: boolean;
+  charging?: boolean;
 }
 
 export interface NativeClip {

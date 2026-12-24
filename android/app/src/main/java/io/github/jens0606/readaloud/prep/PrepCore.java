@@ -133,6 +133,8 @@ public final class PrepCore {
         public String effort = "";
         /** percent of the last minute the voice engine was busy making sound (-1: not known yet) */
         public int busy = -1;
+        /** voice engines making a sentence now */
+        public int engines;
     }
 
     private static final class Job {
@@ -900,6 +902,7 @@ public final class PrepCore {
             winBusy = 0;
         }
         st.busy = busyPct;
+        for (Worker w : workers) if (w.doc != null) st.engines++;
         for (Worker w : workers) st.threads += w.threads();
         if (j.knownComplete) {
             st.done = j.total;
